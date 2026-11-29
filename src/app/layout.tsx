@@ -7,7 +7,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'Almacén - Future Vision',
+  title: 'Future Vision',
   description: 'Sistema de gestión de inventario y almacén',
 };
 
