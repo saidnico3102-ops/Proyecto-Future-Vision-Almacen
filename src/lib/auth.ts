@@ -1,8 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
-import { mockUsers } from '@/data/mockUsers';
+import { redirect } from 'next/navigation';
 import type { AuthSession, Rol } from '@/types/auth';
 import { SESSION_DURATION_MS } from './auth-config';
+import { puedeAcceder, RUTA_INICIAL } from './permisos';
 
 export const SESSION_COOKIE_NAME = 'future_visions_session';
 
@@ -26,10 +27,10 @@ function sign(payload: string): string {
 
 function isRol(value: unknown): value is Rol {
   return (
-    value === 'encargado_recepcion' ||
-    value === 'responsable_despacho' ||
-    value === 'encargado_inventario' ||
-    value === 'administrador'
+    value === 'ENCARGADO_RECEPCION' ||
+    value === 'RESPONSABLE_DESPACHO' ||
+    value === 'ENCARGADO_INVENTARIO' ||
+    value === 'ADMINISTRADOR'
   );
 }
 
@@ -62,12 +63,14 @@ export function getSessionFromToken(token: string | undefined): AuthSession | nu
   if (
     typeof claims !== 'object' ||
     claims === null ||
+    !('usuarioId' in claims) ||
     !('nombre' in claims) ||
-    !('usuario' in claims) ||
+    !('correo' in claims) ||
     !('rol' in claims) ||
     !('exp' in claims) ||
+    typeof claims.usuarioId !== 'number' ||
     typeof claims.nombre !== 'string' ||
-    typeof claims.usuario !== 'string' ||
+    typeof claims.correo !== 'string' ||
     !isRol(claims.rol) ||
     typeof claims.exp !== 'number' ||
     claims.exp <= Date.now()
@@ -76,8 +79,9 @@ export function getSessionFromToken(token: string | undefined): AuthSession | nu
   }
 
   return {
+    usuarioId: claims.usuarioId,
     nombre: claims.nombre,
-    usuario: claims.usuario,
+    correo: claims.correo,
     rol: claims.rol,
   };
 }
@@ -99,21 +103,13 @@ async function setSessionCookie(session: AuthSession): Promise<void> {
   });
 }
 
-export async function login(usuario: string, contraseña: string): Promise<AuthSession | null> {
-  const normalizedUser = usuario.trim().toLowerCase();
-  const user = mockUsers.find(
-    (candidate) =>
-      candidate.usuario.toLowerCase() === normalizedUser &&
-      candidate.contraseña === contraseña,
-  );
+export async function login(correo: string, contraseña: string): Promise<AuthSession | null> {
+  // Se importa aquí (y no arriba) para que proxy.ts, que también usa este
+  // archivo, no cargue la conexión a la base de datos.
+  const { verificarCredenciales } = await import('./usuarios');
+  const session = await verificarCredenciales(correo, contraseña);
 
-  if (!user) return null;
-
-  const session: AuthSession = {
-    nombre: user.nombre,
-    usuario: user.usuario,
-    rol: user.rol,
-  };
+  if (!session) return null;
 
   await setSessionCookie(session);
   return session;
@@ -126,6 +122,13 @@ export async function logout(): Promise<void> {
 export async function getSession(): Promise<AuthSession | null> {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
   return getSessionFromToken(token);
+}
+
+export async function exigirAcceso(ruta: string): Promise<AuthSession> {
+  const session = await getSession();
+  if (!session) redirect('/login');
+  if (!puedeAcceder(session.rol, ruta)) redirect(RUTA_INICIAL[session.rol]);
+  return session;
 }
 
 export async function refreshSession(): Promise<boolean> {
