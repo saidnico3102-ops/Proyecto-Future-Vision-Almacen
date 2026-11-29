@@ -5,8 +5,8 @@ import SessionTimeout from '@/components/admin/SessionTimeout';
 import { getSession } from '@/lib/auth';
 
 export const metadata: Metadata = {
-  title: 'Almacén — MBW Store Admin',
-  description: 'Sistema de gestión de inventario y almacén MBW Store / Future Visions',
+  title: 'Almacén — Future Visions',
+  description: 'Sistema de gestión de inventario y almacén Future Visions',
 };
 
 export default async function AdminLayout({
