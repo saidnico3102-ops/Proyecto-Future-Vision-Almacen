@@ -22,32 +22,32 @@ const navItems = [
     href: '/admin/inventario',
     label: 'Stock Central',
     icon: Package,
-    roles: ['administrador', 'encargado_inventario'],
+    roles: ['ADMINISTRADOR', 'ENCARGADO_INVENTARIO'],
   },
   {
     href: '/admin/inventario/kardex',
     label: 'Kardex',
     icon: BookOpen,
-    roles: ['administrador', 'encargado_inventario'],
+    roles: ['ADMINISTRADOR', 'ENCARGADO_INVENTARIO'],
     
   },
   {
     href: '/admin/recepcion',
     label: 'Recepción',
     icon: PackageCheck,
-    roles: ['encargado_recepcion'],
+    roles: ['ENCARGADO_RECEPCION'],
   },
   {
     href: '/admin/despacho',
     label: 'Despachos',
     icon: PackageMinus,
-    roles: ['responsable_despacho'],
+    roles: ['RESPONSABLE_DESPACHO'],
   },
   {
     href: '/admin/ajustes',
     label: 'Conteos y Ajustes',
     icon: Scale,
-    roles: ['administrador', 'encargado_inventario'],
+    roles: ['ADMINISTRADOR', 'ENCARGADO_INVENTARIO'],
   },
 ];
 
