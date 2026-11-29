@@ -84,9 +84,9 @@ export default function LoginForm({
             priority
             className="mb-3 h-auto w-[200px] object-contain sm:w-[230px] lg:w-[260px]"
           />
-            <p className="mt-1 text-xs font-semibold uppercase tracking-[0.28em] text-slate-500">
+          <p className="mt-1 text-xs font-semibold uppercase tracking-[0.28em] text-slate-500">
               Almacén
-            </p>
+          </p>
           </header>
 
           <div className="mb-7">
