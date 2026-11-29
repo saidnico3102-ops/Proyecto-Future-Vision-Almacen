@@ -1,3 +1,4 @@
+import { RUTA_INICIAL } from '@/lib/permisos';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
@@ -14,7 +15,7 @@ export default async function LoginPage({
   searchParams: Promise<{ motivo?: string }>;
 }) {
   const session = await getSession();
-  if (session) redirect('/admin/inventario');
+  if (session) redirect(RUTA_INICIAL[session.rol]);
 
   const { motivo } = await searchParams;
 
