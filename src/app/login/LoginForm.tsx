@@ -29,13 +29,13 @@ export default function LoginForm({
     setError('');
 
     const formData = new FormData(event.currentTarget);
-    const usuario = formData.get('usuario');
+        const correo = formData.get('correo');
     const contraseña = formData.get('contraseña');
 
     if (
-      typeof usuario !== 'string' ||
+      typeof correo !== 'string' ||
       typeof contraseña !== 'string' ||
-      !usuario.trim() ||
+      !correo.trim() ||
       !contraseña
     ) {
       setError('Completa todos los campos');
@@ -44,13 +44,13 @@ export default function LoginForm({
 
     setCargando(true);
     try {
-      const result = await loginAction(usuario, contraseña);
+      const result = await loginAction(correo, contraseña);
       if (!result.success) {
         setError(result.message);
         return;
       }
 
-      router.replace('/admin/inventario');
+      router.replace(result.destino);
       router.refresh();
     } catch (submitError) {
       console.error('No se pudo iniciar sesión.', submitError);
@@ -111,10 +111,10 @@ export default function LoginForm({
           <form className="space-y-5" onSubmit={handleSubmit} noValidate>
             <div>
               <label
-                htmlFor="usuario"
+                htmlFor="correo"
                 className="mb-1.5 block text-sm font-semibold text-slate-700"
               >
-                Usuario
+                Correo
               </label>
               <div className="relative">
                 <User
@@ -122,13 +122,13 @@ export default function LoginForm({
                   aria-hidden="true"
                 />
                 <input
-                  id="usuario"
-                  name="usuario"
-                  type="text"
+                  id="correo"
+                  name="correo"
+                  type="email"
                   autoComplete="username"
                   required
                   className="w-full rounded-lg border border-slate-300 bg-white py-3 pl-10 pr-3.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus-visible:border-slate-500 focus-visible:ring-4 focus-visible:ring-slate-900/10"
-                  placeholder="Tu usuario"
+                  placeholder="tu.correo@futurevisions.pe"
                 />
               </div>
             </div>
