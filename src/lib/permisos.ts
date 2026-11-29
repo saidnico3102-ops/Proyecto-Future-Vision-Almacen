@@ -9,6 +9,7 @@ export const RUTA_INICIAL: Readonly<Record<Rol, string>> = {
 
 const ROLES_POR_RUTA: ReadonlyArray<{ ruta: string; roles: readonly Rol[] }> = [
   { ruta: '/admin/inventario', roles: ['ENCARGADO_INVENTARIO', 'ADMINISTRADOR'] },
+  { ruta: '/admin/compras', roles: ['ENCARGADO_INVENTARIO', 'ADMINISTRADOR'] },
   { ruta: '/admin/ajustes', roles: ['ENCARGADO_INVENTARIO', 'ADMINISTRADOR'] },
   { ruta: '/admin/recepcion', roles: ['ENCARGADO_RECEPCION'] },
   { ruta: '/admin/despacho', roles: ['RESPONSABLE_DESPACHO'] },

@@ -2,7 +2,13 @@
 
 import { useEffect } from 'react';
 import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react';
-import type { ToastMessage } from '@/types/inventory';
+
+export interface ToastMessage {
+  id: string;
+  type: 'success' | 'error' | 'warning' | 'info';
+  title: string;
+  message: string;
+}
 
 interface ToastProps {
   toast: ToastMessage;

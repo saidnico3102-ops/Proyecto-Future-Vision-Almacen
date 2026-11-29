@@ -15,6 +15,7 @@ import {
   ChevronRight,
   LogOut,
   Bell,
+  ShoppingCart,
 } from 'lucide-react';
 
 const navItems = [
@@ -30,6 +31,12 @@ const navItems = [
     icon: BookOpen,
     roles: ['ADMINISTRADOR', 'ENCARGADO_INVENTARIO'],
     
+  },
+  {
+    href: '/admin/compras',
+    label: 'Órdenes de Compra',
+    icon: ShoppingCart,
+    roles: ['ADMINISTRADOR', 'ENCARGADO_INVENTARIO'],
   },
   {
     href: '/admin/recepcion',
