@@ -10,6 +10,8 @@ import {
   stockTotal, estadoModelo, estadoTalla, contarTallasBajas,
 } from '@/lib/stock-utils';
 import { ToastContainer, useToast } from '@/components/admin/Toast';
+import ExportarReporte from '@/components/admin/ExportarReporte';
+import { descargarExcel, descargarPdf } from '@/lib/exportacion';
 
 function StatusBadge({ status }: { status: 'EN_STOCK' | 'STOCK_BAJO' | 'AGOTADO' }) {
   const map = {
@@ -176,7 +178,7 @@ export default function InventarioDashboard({
   const [categoryFilter, setCategoryFilter] = useState('');
   const [sizeFilter, setSizeFilter] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<ModeloStock | null>(null);
-  const { toasts, removeToast } = useToast();
+  const { toasts, addToast, removeToast } = useToast();
 
   const totalStock = modelos.reduce((s, m) => s + stockTotal(m), 0);
   const tallasBajas = contarTallasBajas(modelos);
@@ -207,11 +209,56 @@ export default function InventarioDashboard({
     );
   });
 
+  const filasReporte = filtered.flatMap((m) => m.tallas.map((t) => ({
+    marca: m.marca,
+    modelo: m.modelo,
+    color: m.color,
+    categoria: m.categoria,
+    sku: t.sku,
+    talla: t.talla,
+    stock: t.stock,
+    minimo: t.stockMinimo,
+    estado: estadoTalla(t) === 'EN_STOCK' ? 'En stock' : estadoTalla(t) === 'AGOTADO' ? 'Agotado' : 'Stock bajo',
+  })));
+  const filtrosReporte = [
+    search && `Búsqueda: ${search}`,
+    brandFilter && `Marca: ${brandFilter}`,
+    modelFilter && `Modelo: ${modelFilter}`,
+    categoryFilter && `Categoría: ${categoryFilter}`,
+    sizeFilter && `Talla: ${sizeFilter}`,
+    showLowStockOnly && 'Solo stock bajo y agotado',
+  ].filter(Boolean).join(' · ') || 'Sin filtros';
+
+  const handleExportarExcel = () => {
+    if (filasReporte.length === 0) {
+      addToast('warning', 'Sin datos', 'No hay productos filtrados para exportar.');
+      return;
+    }
+    descargarExcel('reporte-inventario', 'Future Visions | Reporte de inventario', 'Existencias actuales detalladas por SKU y talla', filtrosReporte,
+      encabezadosReporte, filasReporteExcel);
+    addToast('success', 'Reporte Excel descargado', `Se exportaron ${filasReporte.length} producto(s) en formato XLSX.`);
+  };
+
+  const encabezadosReporte = ['Marca', 'Modelo', 'Color', 'Categoría', 'SKU', 'Talla', 'Stock disponible', 'Stock mínimo', 'Estado'];
+  const filasReporteExcel = filasReporte.map((f) => [f.marca, f.modelo, f.color, f.categoria, f.sku, f.talla, f.stock, f.minimo, f.estado]);
+
+  const handleExportarPdf = () => {
+    if (filasReporte.length === 0) {
+      addToast('warning', 'Sin datos', 'No hay productos filtrados para generar el reporte.');
+      return;
+    }
+    descargarPdf('reporte-inventario', 'Future Visions | Reporte de inventario', 'Existencias actuales detalladas por SKU y talla', filtrosReporte,
+      encabezadosReporte, filasReporteExcel);
+    addToast('success', 'Reporte PDF descargado', `Se exportaron ${filasReporte.length} producto(s) en formato PDF.`);
+  };
+
   return (
     <div className="flex-1 p-8">
       {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-2xl font-black text-slate-900 tracking-tight">Stock Central</h1>
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Stock Central</h1>
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -244,6 +291,16 @@ export default function InventarioDashboard({
           sub="Ingresos, salidas y ajustes del día"
           color="bg-purple-50 text-purple-500"
         />
+      </div>
+
+      <div className="no-print mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div>
+          <p className="text-sm font-bold text-slate-900">Exportar reporte</p>
+          <p className="mt-0.5 text-xs text-slate-500">Se exportarán los productos y tallas que coinciden con los filtros actuales.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ExportarReporte onExcel={handleExportarExcel} onPdf={handleExportarPdf} />
+        </div>
       </div>
 
       {/* Table Card */}

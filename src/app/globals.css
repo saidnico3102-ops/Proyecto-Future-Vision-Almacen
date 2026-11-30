@@ -28,7 +28,6 @@
     -moz-osx-font-smoothing: grayscale;
   }
 }
-
 @theme inline {
   --color-accent: #000000;
   --color-accent-hover: #262626;

@@ -1,10 +1,12 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { Search, Download, FileText, X, ArrowRight } from 'lucide-react';
+import { Search, FileText, X, ArrowRight } from 'lucide-react';
 import type { TipoMovimiento } from '@/types/almacen';
 import type { MovimientoKardex } from '@/lib/kardex';
 import { ToastContainer, useToast } from '@/components/admin/Toast';
+import ExportarReporte from '@/components/admin/ExportarReporte';
+import { descargarExcel, descargarPdf } from '@/lib/exportacion';
 
 const MOVEMENT_LABELS: Record<TipoMovimiento, { label: string; cls: string; sign: string }> = {
   INGRESO: { label: 'Ingreso', cls: 'bg-blue-100 text-blue-700', sign: '+' },
@@ -31,14 +33,6 @@ function formatearFechaHora(iso: string): string {
   });
 }
 
-function escaparCsv(valor: string | number): string {
-  const texto = String(valor ?? '');
-  if (/[",\n\r]/.test(texto)) {
-    return `"${texto.replace(/"/g, '""')}"`;
-  }
-  return texto;
-}
-
 export default function KardexDashboard({
   movimientos,
 }: {
@@ -62,7 +56,7 @@ export default function KardexDashboard({
     });
   }, [movimientos, search, typeFilter]);
 
-  const handleExportCsv = () => {
+  const handleExportExcel = () => {
     if (filtered.length === 0) {
       addToast('warning', 'Sin datos', 'No hay movimientos filtrados para exportar.');
       return;
@@ -98,46 +92,48 @@ export default function KardexDashboard({
       m.documentoReferencia,
     ]);
 
-    const contenido = [
-      encabezados.map(escaparCsv).join(','),
-      ...filas.map((f) => f.map(escaparCsv).join(',')),
-    ].join('\r\n');
+    descargarExcel('reporte-kardex', 'Future Visions | Kardex de inventario', 'Historial de movimientos de inventario', filtrosReporte, encabezados, filas);
 
-    const blob = new Blob([`\uFEFF${contenido}`], {
-      type: 'text/csv;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = `kardex-inventario-${new Date().toISOString().slice(0, 10)}.csv`;
-    enlace.click();
-    URL.revokeObjectURL(url);
+    addToast('success', 'Reporte Excel descargado', `Se exportaron ${filtered.length} movimientos en formato XLSX.`);
+  };
 
-    addToast('success', 'CSV descargado', `Se exportaron ${filtered.length} movimiento(s).`);
+  const filtrosReporte = [typeFilter && `Tipo: ${MOVEMENT_LABELS[typeFilter as TipoMovimiento].label}`, search.trim() && `Búsqueda: ${search.trim()}`]
+    .filter(Boolean).join(' · ') || 'Sin filtros';
+
+  const handleExportarPdf = () => {
+    if (filtered.length === 0) {
+      addToast('warning', 'Sin datos', 'No hay movimientos filtrados para generar el reporte.');
+      return;
+    }
+    const encabezados = [
+      'ID Movimiento', 'Fecha y hora', 'SKU', 'Marca', 'Modelo', 'Color', 'Talla',
+      'Tipo de movimiento', 'Cantidad', 'Stock anterior', 'Stock resultante', 'Documento de referencia',
+    ];
+    const filas = filtered.map((m) => [
+      m.idMovimiento, formatearFechaHora(m.fechaHora), m.codigoSKU, m.marca, m.modelo,
+      m.color, m.talla, MOVEMENT_LABELS[m.tipoMovimiento].label, m.cantidad,
+      m.stockAnterior, m.stockResultante, m.documentoReferencia,
+    ]);
+    descargarPdf('reporte-kardex', 'Future Visions | Kardex de inventario', 'Historial de movimientos de inventario', filtrosReporte, encabezados, filas);
+    addToast('success', 'Reporte PDF descargado', `Se exportaron ${filtered.length} movimientos en formato PDF.`);
   };
 
   return (
     <div className="flex-1 p-8">
       {/* Header */}
-      <div className="flex items-start justify-between mb-2">
+      <div className="no-print mb-5">
         <div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Kardex de Inventario</h1>
         </div>
-        <div className="flex gap-2">
-          <button
-            onClick={handleExportCsv}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 text-slate-700 text-sm font-semibold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
-          >
-            <Download className="w-4 h-4" />
-            Exportar CSV
-          </button>
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-900 text-white text-sm font-semibold rounded-xl hover:bg-slate-700 transition-colors"
-          >
-            <FileText className="w-4 h-4" />
-            Imprimir / PDF
-          </button>
+      </div>
+
+      <div className="no-print mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div>
+          <p className="text-sm font-bold text-slate-900">Exportar reporte</p>
+          <p className="mt-0.5 text-xs text-slate-500">Se exportarán los movimientos que coinciden con la búsqueda y el tipo seleccionado.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ExportarReporte onExcel={handleExportExcel} onPdf={handleExportarPdf} />
         </div>
       </div>
 
