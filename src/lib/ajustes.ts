@@ -392,14 +392,14 @@ export async function anularPropuestaAjuste(entrada: {
       return { ok: false, message: 'Solo un Encargado de Inventario puede anular propuestas.' };
     }
 
-    const ajuRes = await client.query<{ estado: EstadoAjuste }>(
-      `SELECT estado FROM ajuste_inventario WHERE ajuste_id = $1 FOR UPDATE`,
+    const ajuRes = await client.query<{ estado: EstadoAjuste; encargado_inv_id: number }>(
+      `SELECT estado, encargado_inv_id FROM ajuste_inventario WHERE ajuste_id = $1 FOR UPDATE`,
       [entrada.idAjuste],
     );
     const aju = ajuRes.rows[0];
-    if (!aju) {
+    if (aju.encargado_inv_id !== entrada.idEncargadoInv) {
       await client.query('ROLLBACK');
-      return { ok: false, message: 'El ajuste no existe.' };
+      return { ok: false, message: 'Solo quien propuso el ajuste puede anularlo.' };
     }
     if (aju.estado !== 'PENDIENTE') {
       await client.query('ROLLBACK');
