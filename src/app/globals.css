@@ -88,3 +88,32 @@ input[type='range']::-moz-range-thumb {
   cursor: pointer;
   border: none;
 }
+
+@layer components {
+  .modulo-interactivo button:not(:disabled) {
+    cursor: pointer;
+    transition: translate 160ms ease, scale 160ms ease, box-shadow 160ms ease, color 160ms ease, background-color 160ms ease;
+  }
+
+  .modulo-interactivo button:not(:disabled):hover {
+    translate: 0 -1px;
+    box-shadow: 0 5px 12px rgb(15 23 42 / 12%);
+  }
+
+  .modulo-interactivo button:not(:disabled):active {
+    translate: 0 0;
+    scale: 0.98;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .modulo-interactivo button:not(:disabled) {
+      transition: none;
+    }
+
+    .modulo-interactivo button:not(:disabled):hover,
+    .modulo-interactivo button:not(:disabled):active {
+      translate: none;
+      scale: none;
+    }
+  }
+}

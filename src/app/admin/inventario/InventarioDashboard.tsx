@@ -253,7 +253,7 @@ export default function InventarioDashboard({
   };
 
   return (
-    <div className="flex-1 p-8">
+    <div className="modulo-interactivo flex-1 p-8">
       {/* Header */}
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <div>

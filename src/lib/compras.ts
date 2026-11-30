@@ -9,7 +9,6 @@ export interface ProveedorCompra {
   correo: string | null;
   estado: EstadoProveedor;
 }
-
 export interface ProductoCatalogoCompra {
   idProducto: number;
   codigoSKU: string;
@@ -29,8 +28,17 @@ export interface DetalleOrdenResumen {
   modelo: string;
   talla: string;
   cantidadSolicitada: number;
+  cantidadRecibida: number;
+  cantidadDanada: number;
+  cantidadFaltante: number;
   precioUnitario: number;
   subtotal: number;
+}
+
+export interface PrecioProveedor {
+  idProveedor: number;
+  idProducto: number;
+  precioUnitario: number;
 }
 
 export interface OrdenCompraResumen {
@@ -85,6 +93,9 @@ interface FilaDetalleOC {
   modelo: string;
   talla: string;
   cantidad_solicitada: number;
+  cantidad_recibida: number;
+  cantidad_danada: number;
+  cantidad_faltante: number;
   precio_unitario: string;
   subtotal: string;
 }
@@ -92,9 +103,10 @@ interface FilaDetalleOC {
 export async function obtenerDatosCompras(): Promise<{
   proveedores: ProveedorCompra[];
   productos: ProductoCatalogoCompra[];
+  preciosProveedor: PrecioProveedor[];
   ordenes: OrdenCompraResumen[];
 }> {
-  const [provRes, prodRes, ocRes, detRes] = await Promise.all([
+  const [provRes, prodRes, precioRes, ocRes, detRes] = await Promise.all([
     db.query<FilaProveedor>(
       `SELECT proveedor_id, ruc, razon_social, telefono, correo, estado
          FROM proveedor
@@ -106,6 +118,9 @@ export async function obtenerDatosCompras(): Promise<{
          FROM producto
         WHERE activo = TRUE
         ORDER BY (stock_disponible < stock_minimo) DESC, marca, modelo, LENGTH(talla), talla`,
+    ),
+    db.query<{ proveedor_id: number; producto_id: number; precio_unitario: string }>(
+      `SELECT proveedor_id, producto_id, precio_unitario FROM precio_proveedor`,
     ),
     db.query<FilaOrdenCompra>(
       `SELECT oc.orden_compra_id,
@@ -133,10 +148,22 @@ export async function obtenerDatosCompras(): Promise<{
               p.modelo,
               p.talla,
               doc.cantidad_solicitada,
+              COALESCE(rec.cantidad_recibida, 0)::int AS cantidad_recibida,
+              COALESCE(rec.cantidad_danada, 0)::int AS cantidad_danada,
+              COALESCE(rec.cantidad_faltante, 0)::int AS cantidad_faltante,
               doc.precio_unitario,
               doc.subtotal
          FROM detalle_orden_compra doc
          JOIN producto p ON p.producto_id = doc.producto_id
+         LEFT JOIN (
+           SELECT ir.orden_compra_id, dr.producto_id,
+                  SUM(dr.cantidad_recibida)::int AS cantidad_recibida,
+                  SUM(dr.cantidad_danada)::int AS cantidad_danada,
+                  SUM(dr.cantidad_faltante)::int AS cantidad_faltante
+             FROM informe_recepcion ir
+             JOIN detalle_recepcion dr ON dr.recepcion_id = ir.recepcion_id
+            GROUP BY ir.orden_compra_id, dr.producto_id
+         ) rec ON rec.orden_compra_id = doc.orden_compra_id AND rec.producto_id = doc.producto_id
         ORDER BY doc.detalle_oc_id`,
     ),
   ]);
@@ -152,6 +179,9 @@ export async function obtenerDatosCompras(): Promise<{
       modelo: d.modelo,
       talla: d.talla,
       cantidadSolicitada: d.cantidad_solicitada,
+      cantidadRecibida: d.cantidad_recibida,
+      cantidadDanada: d.cantidad_danada,
+      cantidadFaltante: d.cantidad_faltante,
       precioUnitario: Number(d.precio_unitario),
       subtotal: Number(d.subtotal),
     });
@@ -176,6 +206,11 @@ export async function obtenerDatosCompras(): Promise<{
       color: p.color,
       stockDisponible: p.stock_disponible,
       stockMinimo: p.stock_minimo,
+    })),
+    preciosProveedor: precioRes.rows.map((p) => ({
+      idProveedor: p.proveedor_id,
+      idProducto: p.producto_id,
+      precioUnitario: Number(p.precio_unitario),
     })),
     ordenes: ocRes.rows.map((o) => ({
       idOrdenCompra: o.orden_compra_id,
@@ -258,6 +293,26 @@ export async function crearOrdenCompra(entrada: {
     if (encRes.rows.length === 0) {
       await client.query('ROLLBACK');
       return { ok: false, message: 'Solo un Encargado de Inventario puede generar órdenes de compra.' };
+    }
+
+    for (const item of entrada.items) {
+      const tarifaRes = await client.query<{ precio_unitario: string }>(
+        `SELECT pp.precio_unitario
+           FROM precio_proveedor pp
+           JOIN producto p ON p.producto_id = pp.producto_id
+          WHERE pp.proveedor_id = $1 AND pp.producto_id = $2 AND p.activo = TRUE
+          FOR SHARE OF pp`,
+        [entrada.idProveedor, item.idProducto],
+      );
+      if (!tarifaRes.rows[0]) {
+        await client.query('ROLLBACK');
+        return { ok: false, message: 'Uno de los productos no tiene una tarifa registrada para este proveedor.' };
+      }
+      const precioVigente = Number(tarifaRes.rows[0].precio_unitario);
+      if (Math.round(precioVigente * 100) !== Math.round(item.precioUnitario * 100)) {
+        await client.query('ROLLBACK');
+        return { ok: false, message: 'La tarifa del proveedor cambió. Actualiza el precio antes de emitir la orden.' };
+      }
     }
 
     const seqRes = await client.query<{ siguiente: number }>(

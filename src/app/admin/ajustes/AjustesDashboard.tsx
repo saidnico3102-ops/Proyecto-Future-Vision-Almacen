@@ -102,6 +102,7 @@ export default function AjustesDashboard({
 
   // CU02: Registrar conteo físico
   const [busquedaProd, setBusquedaProd] = useState('');
+  const [mostrarResultadosProducto, setMostrarResultadosProducto] = useState(false);
   const [idProductoSel, setIdProductoSel] = useState('');
   const [conteoFisicoStr, setConteoFisicoStr] = useState('');
   const [confirmConteoModal, setConfirmConteoModal] = useState(false);
@@ -208,6 +209,7 @@ export default function AjustesDashboard({
       addToast('success', 'Conteo registrado correctamente', res.message);
       setConfirmConteoModal(false);
       setIdProductoSel('');
+      setBusquedaProd('');
       setConteoFisicoStr('');
     } finally {
       setIsSaving(false);
@@ -301,7 +303,7 @@ export default function AjustesDashboard({
   };
 
   return (
-    <div className="flex-1 flex flex-col">
+    <div className="modulo-interactivo flex-1 flex flex-col">
       {/* Header */}
       <div className="px-8 pt-8 pb-6 border-b border-slate-200 bg-white">
         <h1 className="text-2xl font-black text-slate-900 tracking-tight">
@@ -549,31 +551,73 @@ export default function AjustesDashboard({
                     <label className="block text-xs font-semibold text-slate-500 mb-1.5">
                       Buscar producto (código SKU / marca / modelo / talla)
                     </label>
-                    <div className="relative mb-2">
+                    <div
+                      className="relative"
+                      onBlur={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          setMostrarResultadosProducto(false);
+                        }
+                      }}
+                    >
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                       <input
                         type="text"
                         value={busquedaProd}
-                        onChange={(e) => setBusquedaProd(e.target.value)}
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded={mostrarResultadosProducto && busquedaProd.trim().length > 0}
+                        aria-controls="productos-conteo-lista"
+                        onFocus={() => setMostrarResultadosProducto(true)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') setMostrarResultadosProducto(false);
+                        }}
+                        onChange={(e) => {
+                          setBusquedaProd(e.target.value);
+                          setIdProductoSel('');
+                          setConteoFisicoStr('');
+                          setMostrarResultadosProducto(true);
+                        }}
                         placeholder="Ej: AF1-43, Samba, 42..."
-                        className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                        className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                       />
+                      {mostrarResultadosProducto && busquedaProd.trim() && (
+                        <div
+                          id="productos-conteo-lista"
+                          role="listbox"
+                          aria-label="Productos coincidentes"
+                          className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                        >
+                          {productosFiltrados.length > 0 ? productosFiltrados.slice(0, 8).map((p) => (
+                            <button
+                              key={p.idProducto}
+                              type="button"
+                              role="option"
+                              aria-selected={String(p.idProducto) === idProductoSel}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                setIdProductoSel(String(p.idProducto));
+                                setBusquedaProd(p.codigoSKU);
+                                setConteoFisicoStr('');
+                                setMostrarResultadosProducto(false);
+                              }}
+                              className="flex w-full flex-col rounded-lg px-3 py-2 text-left hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
+                            >
+                              <span className="text-sm font-semibold text-slate-800">
+                                {p.codigoSKU} · {p.marca} {p.modelo}
+                              </span>
+                              <span className="text-xs text-slate-500">Talla {p.talla} · {p.color} · Stock: {p.stockDisponible}</span>
+                            </button>
+                          )) : (
+                            <p className="px-3 py-3 text-sm text-slate-500">No se encontraron productos con esa búsqueda.</p>
+                          )}
+                          {productosFiltrados.length > 8 && (
+                            <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-400">
+                              Hay {productosFiltrados.length} coincidencias. Escribe más para precisar la búsqueda.
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <select
-                      value={idProductoSel}
-                      onChange={(e) => {
-                        setIdProductoSel(e.target.value);
-                        setConteoFisicoStr('');
-                      }}
-                      className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 bg-white"
-                    >
-                      <option value="">Selecciona un producto...</option>
-                      {productosFiltrados.map((p) => (
-                        <option key={p.idProducto} value={p.idProducto}>
-                          {p.codigoSKU} — {p.marca} {p.modelo} (Talla {p.talla}, {p.color})
-                        </option>
-                      ))}
-                    </select>
                   </div>
 
                   {productoSeleccionado && (

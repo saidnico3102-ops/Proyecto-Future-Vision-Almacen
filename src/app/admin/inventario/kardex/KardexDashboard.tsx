@@ -119,7 +119,7 @@ export default function KardexDashboard({
   };
 
   return (
-    <div className="flex-1 p-8">
+    <div className="modulo-interactivo flex-1 p-8">
       {/* Header */}
       <div className="no-print mb-5">
         <div>

@@ -9,11 +9,13 @@ import {
   CheckCircle2,
   X,
   Search,
+  FileText,
 } from 'lucide-react';
 import type { Rol } from '@/types/auth';
 import type {
   ProveedorCompra,
   ProductoCatalogoCompra,
+  PrecioProveedor,
   OrdenCompraResumen,
 } from '@/lib/compras';
 import { crearOrdenCompraAction } from './actions';
@@ -63,22 +65,25 @@ export default function ComprasDashboard({
   rol,
   proveedores,
   productos,
+  preciosProveedor,
   ordenes,
 }: {
   rol: Rol;
   proveedores: ProveedorCompra[];
   productos: ProductoCatalogoCompra[];
+  preciosProveedor: PrecioProveedor[];
   ordenes: OrdenCompraResumen[];
 }) {
   const esEncargadoInventario = rol === 'ENCARGADO_INVENTARIO';
 
   const [idProveedor, setIdProveedor] = useState<string>('');
   const [busquedaProducto, setBusquedaProducto] = useState('');
+  const [mostrarResultadosProducto, setMostrarResultadosProducto] = useState(false);
   const [idProductoSel, setIdProductoSel] = useState<string>('');
   const [cantidadStr, setCantidadStr] = useState('10');
-  const [precioStr, setPrecioStr] = useState('220');
   const [lineas, setLineas] = useState<LineaBorrador[]>([]);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [ordenSeleccionadaId, setOrdenSeleccionadaId] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const { toasts, addToast, removeToast } = useToast();
@@ -98,13 +103,27 @@ export default function ComprasDashboard({
         !q ||
         p.codigoSKU.toLowerCase().includes(q) ||
         p.marca.toLowerCase().includes(q) ||
-        p.modelo.toLowerCase().includes(q),
+        p.modelo.toLowerCase().includes(q) ||
+        p.talla.toLowerCase().includes(q) ||
+        p.color.toLowerCase().includes(q),
     );
   }, [productos, busquedaProducto]);
 
   const productoSeleccionado = useMemo(
     () => productos.find((p) => String(p.idProducto) === idProductoSel) ?? null,
     [productos, idProductoSel],
+  );
+
+  const tarifaSeleccionada = useMemo(
+    () => preciosProveedor.find((tarifa) =>
+      tarifa.idProveedor === Number(idProveedor) && tarifa.idProducto === Number(idProductoSel),
+    ) ?? null,
+    [preciosProveedor, idProveedor, idProductoSel],
+  );
+
+  const ordenSeleccionada = useMemo(
+    () => ordenes.find((orden) => orden.idOrdenCompra === ordenSeleccionadaId) ?? null,
+    [ordenes, ordenSeleccionadaId],
   );
 
   const montoTotal = useMemo(
@@ -131,14 +150,13 @@ export default function ComprasDashboard({
     }
 
     const cantidad = Number(cantidadStr);
-    const precio = Number(precioStr);
 
     if (!Number.isInteger(cantidad) || cantidad <= 0) {
       addToast('error', 'Cantidad inválida', 'La cantidad solicitada debe ser un entero mayor a 0.');
       return;
     }
-    if (Number.isNaN(precio) || precio < 0) {
-      addToast('error', 'Precio inválido', 'El precio unitario debe ser mayor o igual a 0.');
+    if (!tarifaSeleccionada) {
+      addToast('error', 'Tarifa no registrada', 'Registra primero la tarifa vigente declarada por el proveedor.');
       return;
     }
     if (lineas.some((l) => l.producto.idProducto === productoSeleccionado.idProducto)) {
@@ -151,10 +169,11 @@ export default function ComprasDashboard({
       {
         producto: productoSeleccionado,
         cantidadSolicitada: cantidad,
-        precioUnitario: precio,
+        precioUnitario: tarifaSeleccionada.precioUnitario,
       },
     ]);
     setIdProductoSel('');
+    setBusquedaProducto('');
   };
 
   const handleQuitarLinea = (idProducto: number) => {
@@ -185,13 +204,15 @@ export default function ComprasDashboard({
       setLineas([]);
       setIdProveedor('');
       setIdProductoSel('');
+      setBusquedaProducto('');
+      setMostrarResultadosProducto(false);
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <div className="flex-1 flex flex-col">
+    <div className="modulo-interactivo flex-1 flex flex-col">
       {/* Header */}
       <div className="px-8 pt-8 pb-6 border-b border-slate-200 bg-white">
         <h1 className="text-2xl font-black text-slate-900 tracking-tight">Órdenes de Compra</h1>
@@ -211,7 +232,13 @@ export default function ComprasDashboard({
               </div>
             ) : (
               ordenes.map((oc) => (
-                <div key={oc.idOrdenCompra} className="p-5">
+                <button
+                  key={oc.idOrdenCompra}
+                  type="button"
+                  onClick={() => setOrdenSeleccionadaId(oc.idOrdenCompra)}
+                  className="w-full p-5 text-left transition-colors hover:bg-slate-50"
+                  aria-label={`Ver detalle de la orden ${oc.numeroOrden}`}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="font-mono text-xs font-bold text-slate-900">
@@ -247,7 +274,8 @@ export default function ComprasDashboard({
                       </span>
                     ))}
                   </div>
-                </div>
+                  <p className="mt-3 flex items-center gap-1 text-xs font-semibold text-blue-700"><FileText className="h-3.5 w-3.5" /> Ver detalle de recepción y saldo pendiente</p>
+                </button>
               ))
             )}
           </div>
@@ -273,8 +301,9 @@ export default function ComprasDashboard({
                 </label>
                 <select
                   value={idProveedor}
-                  onChange={(e) => setIdProveedor(e.target.value)}
-                  className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 bg-white"
+                  onChange={(e) => { setIdProveedor(e.target.value); setIdProductoSel(''); setBusquedaProducto(''); setMostrarResultadosProducto(false); }}
+                  disabled={lineas.length > 0}
+                  className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 bg-white disabled:bg-slate-50"
                 >
                   <option value="">Selecciona un proveedor...</option>
                   {proveedores.map((p) => (
@@ -283,6 +312,7 @@ export default function ComprasDashboard({
                     </option>
                   ))}
                 </select>
+                {lineas.length > 0 && <p className="mt-1 text-[10px] text-slate-500">Quita los productos de la orden para cambiar de proveedor y evitar mezclar cotizaciones.</p>}
                 {proveedorInhabilitado && (
                   <div className="mt-2 flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -296,35 +326,67 @@ export default function ComprasDashboard({
                 <label className="block text-xs font-semibold text-slate-600">
                   Buscar y agregar producto (priorizando stock bajo)
                 </label>
-                <div className="relative">
+                <div
+                  className="relative"
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setMostrarResultadosProducto(false);
+                    }
+                  }}
+                >
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                   <input
                     type="text"
                     value={busquedaProducto}
-                    onChange={(e) => setBusquedaProducto(e.target.value)}
-                    placeholder="Filtrar por SKU, marca o modelo..."
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={mostrarResultadosProducto && busquedaProducto.trim().length > 0}
+                    aria-controls="productos-orden-compra-lista"
+                    onFocus={() => setMostrarResultadosProducto(true)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setMostrarResultadosProducto(false);
+                    }}
+                    onChange={(e) => {
+                      setBusquedaProducto(e.target.value);
+                      setIdProductoSel('');
+                      setMostrarResultadosProducto(true);
+                    }}
+                    placeholder="Buscar por SKU, marca, modelo, talla o color..."
                     disabled={!proveedorSeleccionado || proveedorInhabilitado}
                     className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:bg-slate-50"
                   />
+                  {mostrarResultadosProducto && busquedaProducto.trim() && proveedorSeleccionado && !proveedorInhabilitado && (
+                    <div id="productos-orden-compra-lista" role="listbox" aria-label="Productos coincidentes" className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                      {productosFiltrados.length > 0 ? productosFiltrados.slice(0, 8).map((p) => {
+                        const bajo = p.stockDisponible < p.stockMinimo;
+                        return (
+                          <button
+                            key={p.idProducto}
+                            type="button"
+                            role="option"
+                            aria-selected={String(p.idProducto) === idProductoSel}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setIdProductoSel(String(p.idProducto));
+                              setBusquedaProducto(p.codigoSKU);
+                              setMostrarResultadosProducto(false);
+                            }}
+                            className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
+                          >
+                            <span>
+                              <span className="block text-sm font-semibold text-slate-800">{p.codigoSKU} · {p.marca} {p.modelo}</span>
+                              <span className="block text-xs text-slate-500">Talla {p.talla} · {p.color} · Stock {p.stockDisponible} / mínimo {p.stockMinimo}</span>
+                            </span>
+                            <span className={`ml-3 shrink-0 text-[10px] font-semibold ${bajo ? 'text-amber-700' : 'text-slate-400'}`}>{bajo ? 'Stock bajo' : 'En stock'}</span>
+                          </button>
+                        );
+                      }) : (
+                        <p className="px-3 py-3 text-sm text-slate-500">No se encontraron productos con esa búsqueda.</p>
+                      )}
+                      {productosFiltrados.length > 8 && <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-400">Hay {productosFiltrados.length} coincidencias. Escribe más para precisar la búsqueda.</p>}
+                    </div>
+                  )}
                 </div>
-                <select
-                  value={idProductoSel}
-                  onChange={(e) => setIdProductoSel(e.target.value)}
-                  disabled={!proveedorSeleccionado || proveedorInhabilitado}
-                  className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 bg-white disabled:bg-slate-50"
-                >
-                  <option value="">Selecciona producto / talla...</option>
-                  {productosFiltrados.map((p) => {
-                    const bajo = p.stockDisponible < p.stockMinimo;
-                    return (
-                      <option key={p.idProducto} value={p.idProducto}>
-                        {bajo ? '⚠ ' : ''}
-                        {p.codigoSKU} — {p.marca} {p.modelo} (Talla {p.talla}) · Stock:{' '}
-                        {p.stockDisponible}/{p.stockMinimo}
-                      </option>
-                    );
-                  })}
-                </select>
 
                 <div className="grid grid-cols-3 gap-3 items-end">
                   <div>
@@ -341,23 +403,17 @@ export default function ComprasDashboard({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Precio Unit. (S/) *
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={precioStr}
-                      onChange={(e) => setPrecioStr(e.target.value)}
-                      disabled={!productoSeleccionado}
-                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:bg-slate-50"
-                    />
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Tarifa fija del proveedor</label>
+                    <div className={`flex min-h-10 items-center rounded-xl border px-3 py-2 text-sm font-bold ${tarifaSeleccionada ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                      {!productoSeleccionado ? 'Selecciona producto' : tarifaSeleccionada ? formatMoney(tarifaSeleccionada.precioUnitario) : 'Sin tarifa registrada'}
+                    </div>
+                    {tarifaSeleccionada && <p className="mt-1 text-[10px] leading-relaxed text-slate-500">Precio fijado por el proveedor; se guardará como histórico en la orden.</p>}
+                    {productoSeleccionado && !tarifaSeleccionada && <p className="mt-1 text-[10px] leading-relaxed text-amber-700">Este proveedor no tiene una tarifa fija registrada para el producto. No se puede agregar a la orden.</p>}
                   </div>
                   <button
                     type="button"
                     onClick={handleAgregarLinea}
-                    disabled={!productoSeleccionado || proveedorInhabilitado}
+                    disabled={!productoSeleccionado || !tarifaSeleccionada || proveedorInhabilitado}
                     className="flex items-center justify-center gap-1.5 px-4 py-2 bg-slate-100 text-slate-800 text-sm font-semibold rounded-xl hover:bg-slate-200 disabled:opacity-40 transition-colors"
                   >
                     <Plus className="w-4 h-4" />
@@ -477,6 +533,50 @@ export default function ComprasDashboard({
                 {isSaving ? 'Emitiendo...' : 'Confirmar Emisión'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {ordenSeleccionada && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button type="button" aria-label="Cerrar detalle de orden" className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setOrdenSeleccionadaId(null)} />
+          <div role="dialog" aria-modal="true" aria-labelledby="titulo-detalle-orden" className="relative flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-6">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Detalle de orden de compra</p>
+                <h2 id="titulo-detalle-orden" className="mt-1 text-xl font-black text-slate-900">{ordenSeleccionada.numeroOrden}</h2>
+                <p className="mt-1 text-sm text-slate-500">{ordenSeleccionada.razonSocialProveedor} · RUC {ordenSeleccionada.rucProveedor}</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <EstadoOrdenBadge estado={ordenSeleccionada.estado} />
+                <button type="button" onClick={() => setOrdenSeleccionadaId(null)} aria-label="Cerrar" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50 p-5 sm:grid-cols-4">
+              <div><p className="text-[10px] font-semibold uppercase text-slate-400">Fecha de emisión</p><p className="mt-1 text-sm font-semibold text-slate-800">{formatFecha(ordenSeleccionada.fechaEmision)}</p></div>
+              <div><p className="text-[10px] font-semibold uppercase text-slate-400">Encargado</p><p className="mt-1 text-sm font-semibold text-slate-800">{ordenSeleccionada.encargadoInventario}</p></div>
+              <div><p className="text-[10px] font-semibold uppercase text-slate-400">Productos</p><p className="mt-1 text-sm font-semibold text-slate-800">{ordenSeleccionada.items.length} SKU</p></div>
+              <div><p className="text-[10px] font-semibold uppercase text-slate-400">Monto de orden</p><p className="mt-1 text-sm font-black text-slate-900">{formatMoney(ordenSeleccionada.montoTotal)}</p></div>
+            </div>
+            {ordenSeleccionada.estado === 'PARCIAL' && <div className="border-b border-blue-100 bg-blue-50 px-5 py-3 text-sm font-semibold text-blue-800">Esta orden tiene cantidades aún pendientes de recibir. El estado no se cierra hasta completar la recepción.</div>}
+            <div className="flex-1 overflow-auto p-5">
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full min-w-[850px] text-left text-xs">
+                  <thead className="bg-slate-100 text-[10px] uppercase text-slate-500"><tr>
+                    <th className="px-3 py-3">Producto / SKU</th><th className="px-3 py-3 text-right">Solicitado</th><th className="px-3 py-3 text-right">Recibido conforme</th><th className="px-3 py-3 text-right">Dañado</th><th className="px-3 py-3 text-right">Faltante reportado</th><th className="px-3 py-3 text-right">Pendiente</th><th className="px-3 py-3 text-right">Precio unitario</th><th className="px-3 py-3 text-right">Subtotal</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-slate-100">{ordenSeleccionada.items.map((item) => {
+                    const recibidaConforme = Math.max(item.cantidadRecibida - item.cantidadDanada, 0);
+                    const pendiente = Math.max(item.cantidadSolicitada - recibidaConforme, 0);
+                    return <tr key={item.idDetalleOC}>
+                      <td className="px-3 py-3"><p className="font-semibold text-slate-800">{item.marca} {item.modelo} · Talla {item.talla}</p><p className="mt-0.5 font-mono text-slate-500">{item.codigoSKU}</p></td>
+                      <td className="px-3 py-3 text-right font-semibold">{item.cantidadSolicitada}</td><td className="px-3 py-3 text-right text-emerald-700">{recibidaConforme}</td><td className="px-3 py-3 text-right text-red-600">{item.cantidadDanada}</td><td className="px-3 py-3 text-right">{item.cantidadFaltante}</td><td className={`px-3 py-3 text-right font-bold ${pendiente ? 'text-amber-700' : 'text-emerald-700'}`}>{pendiente}</td><td className="px-3 py-3 text-right">{formatMoney(item.precioUnitario)}</td><td className="px-3 py-3 text-right font-semibold">{formatMoney(item.subtotal)}</td>
+                    </tr>;
+                  })}</tbody>
+                </table>
+              </div>
+            </div>
+            <div className="flex justify-end border-t border-slate-100 p-4"><button type="button" onClick={() => setOrdenSeleccionadaId(null)} className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-700">Cerrar detalle</button></div>
           </div>
         </div>
       )}

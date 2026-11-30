@@ -398,6 +398,10 @@ export async function anularPropuestaAjuste(entrada: {
       [entrada.idAjuste],
     );
     const aju = ajuRes.rows[0];
+    if (!aju) {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'El ajuste que intentas anular no existe.' };
+    }
     if (aju.encargado_inv_id !== entrada.idEncargadoInv) {
       await client.query('ROLLBACK');
       return { ok: false, message: 'Solo quien propuso el ajuste puede anularlo.' };
