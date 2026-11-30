@@ -54,6 +54,7 @@ export default function DespachoDashboard({
   const [datosTraslado, setDatosTraslado] = useState('');
 
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [ventasConfirmoParcial, setVentasConfirmoParcial] = useState(false);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -86,6 +87,7 @@ export default function DespachoDashboard({
     setShowConfirmModal(false);
     setShowRejectModal(false);
     setRejectionReason('');
+    setVentasConfirmoParcial(false);
 
     const inicial: Record<number, number> = {};
     for (const item of req.items) {
@@ -141,6 +143,22 @@ export default function DespachoDashboard({
       return cant > 0 && cant <= stock;
     });
 
+    // Despacho parcial: se despacha menos de lo que pidió el Área de Ventas
+  const totalSolicitado = selected
+    ? selected.items.reduce((s, it) => s + it.cantidadSolicitada, 0)
+    : 0;
+  const totalADespachar = selected
+    ? selected.items.reduce(
+        (s, it) => s + (cantidadesDespacho[it.idProducto] ?? it.cantidadSolicitada),
+        0,
+      )
+    : 0;
+  const esParcial =
+    selected !== null &&
+    selected.items.some(
+      (it) => (cantidadesDespacho[it.idProducto] ?? it.cantidadSolicitada) < it.cantidadSolicitada,
+    );
+
   const handleOpenConfirm = () => {
     if (!selected) return;
     if (!datosTraslado.trim()) {
@@ -155,6 +173,7 @@ export default function DespachoDashboard({
       );
       return;
     }
+    setVentasConfirmoParcial(false);
     setShowConfirmModal(true);
   };
 
@@ -516,6 +535,25 @@ export default function DespachoDashboard({
                 Traslado: <strong className="text-slate-900">{datosTraslado}</strong>
               </p>
             </div>
+            {esParcial && (
+              <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 space-y-3">
+                <p className="font-semibold">
+                  Despacho parcial: se enviarán {totalADespachar} de {totalSolicitado} pares solicitados.
+                </p>
+                <p>El resto deberá pedirse en una nueva solicitud.</p>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ventasConfirmoParcial}
+                    onChange={(e) => setVentasConfirmoParcial(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Confirmo que el Área de Ventas ({selected.nombreArea}) aceptó el despacho parcial.
+                  </span>
+                </label>
+              </div>
+            )}
             <div className="flex gap-3">
               <button
                 onClick={() => setShowConfirmModal(false)}
@@ -526,7 +564,7 @@ export default function DespachoDashboard({
               </button>
               <button
                 onClick={handleConfirmDispatch}
-                disabled={isProcessing}
+                disabled={isProcessing || (esParcial && !ventasConfirmoParcial)}
                 className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-700 disabled:opacity-50"
               >
                 {isProcessing ? 'Despachando...' : 'Confirmar Despacho'}
