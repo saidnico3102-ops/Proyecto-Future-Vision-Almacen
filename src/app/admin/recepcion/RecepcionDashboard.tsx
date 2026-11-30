@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   PackageCheck,
   ChevronRight,
@@ -9,6 +9,7 @@ import {
   ClipboardList,
   CheckCircle2,
   Printer,
+  Search,
   X,
   FileText,
 } from 'lucide-react';
@@ -77,6 +78,9 @@ export default function RecepcionDashboard({
 }) {
   const [selectedOC, setSelectedOC] = useState<OrdenCompraRecepcion | null>(null);
   const [selectedInforme, setSelectedInforme] = useState<InformeRecepcionResumen | null>(null);
+  const [panelLateral, setPanelLateral] = useState<'ordenes' | 'informes'>('ordenes');
+  const [busquedaOrden, setBusquedaOrden] = useState('');
+  const [filtroEstadoOrden, setFiltroEstadoOrden] = useState<'PENDIENTE' | 'PARCIAL' | ''>('');
 
   const hoy = new Date().toISOString().split('T')[0];
   const [numeroFactura, setNumeroFactura] = useState('');
@@ -96,7 +100,27 @@ export default function RecepcionDashboard({
 
   const { toasts, addToast, removeToast } = useToast();
 
+  const ordenesFiltradas = useMemo(() => {
+    const q = busquedaOrden.trim().toLocaleLowerCase('es-PE');
+    return ordenesPorRecibir.filter((orden) => {
+      if (filtroEstadoOrden && orden.estado !== filtroEstadoOrden) return false;
+      if (!q) return true;
+      return (
+        orden.numeroOrden.toLocaleLowerCase('es-PE').includes(q) ||
+        orden.razonSocialProveedor.toLocaleLowerCase('es-PE').includes(q) ||
+        orden.rucProveedor.includes(q) ||
+        orden.encargadoInventario.toLocaleLowerCase('es-PE').includes(q) ||
+        orden.items.some((item) =>
+          [item.codigoSKU, item.marca, item.modelo, item.talla].some((valor) =>
+            valor.toLocaleLowerCase('es-PE').includes(q),
+          ),
+        )
+      );
+    });
+  }, [ordenesPorRecibir, busquedaOrden, filtroEstadoOrden]);
+
   const handleSelectOC = (oc: OrdenCompraRecepcion) => {
+    setPanelLateral('ordenes');
     setSelectedInforme(null);
     setSelectedOC(oc);
     setNumeroFactura('');
@@ -120,6 +144,7 @@ export default function RecepcionDashboard({
   };
 
   const handleSelectInforme = (inf: InformeRecepcionResumen) => {
+    setPanelLateral('informes');
     setSelectedOC(null);
     setSelectedInforme(inf);
   };
@@ -248,6 +273,7 @@ export default function RecepcionDashboard({
       setShowConfirmModal(false);
       setSelectedOC(null);
       setItemStates({});
+      setPanelLateral('informes');
     } finally {
       setIsSaving(false);
     }
@@ -265,6 +291,7 @@ export default function RecepcionDashboard({
       addToast('success', 'Orden cerrada', res.message);
       setShowCloseOrderModal(false);
       setSelectedOC(null);
+      setPanelLateral('informes');
     } finally {
       setIsClosingOrder(false);
     }
@@ -292,64 +319,131 @@ export default function RecepcionDashboard({
       <div id="recepcion-contenido" className="flex flex-1 overflow-hidden">
         {/* OC List & History */}
         <div className="w-80 border-r border-slate-200 bg-white flex flex-col shrink-0">
-          <div className="px-5 py-4 border-b border-slate-100">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Órdenes por Recibir
-            </p>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {ordenesPorRecibir.length} orden(es) pendiente(s) o parcial(es)
-            </p>
+          <div className="grid grid-cols-2 border-b border-slate-200">
+            <button
+              type="button"
+              onClick={() => setPanelLateral('ordenes')}
+              aria-pressed={panelLateral === 'ordenes'}
+              className={`px-3 py-4 text-xs font-semibold transition-colors ${
+                panelLateral === 'ordenes'
+                  ? 'border-b-2 border-slate-900 text-slate-900'
+                  : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+              }`}
+            >
+              Órdenes ({ordenesPorRecibir.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPanelLateral('informes')}
+              aria-pressed={panelLateral === 'informes'}
+              className={`px-3 py-4 text-xs font-semibold transition-colors ${
+                panelLateral === 'informes'
+                  ? 'border-b-2 border-slate-900 text-slate-900'
+                  : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+              }`}
+            >
+              Informes ({informesRegistrados.length})
+            </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-            {ordenesPorRecibir.length === 0 && (
-              <div className="py-8 text-center px-4">
-                <CheckCircle2 className="w-8 h-8 text-green-400 mx-auto mb-2" />
-                <p className="text-sm font-semibold text-slate-600">Todo al día</p>
-                <p className="text-xs text-slate-400">No hay órdenes pendientes ni parciales</p>
+          <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-slate-100">
+            {panelLateral === 'ordenes' && (
+              <div className="sticky top-0 z-10 space-y-2 border-b border-slate-200 bg-white p-3">
+                <label className="block text-[11px] font-semibold text-slate-600" htmlFor="buscar-orden-recepcion">
+                  Buscar por orden, proveedor, RUC o producto
+                </label>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="buscar-orden-recepcion"
+                    type="search"
+                    value={busquedaOrden}
+                    onChange={(e) => setBusquedaOrden(e.target.value)}
+                    placeholder="Ej.: OC-001, proveedor o SKU"
+                    className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                  />
+                </div>
+                <label className="block text-[11px] font-semibold text-slate-600" htmlFor="estado-orden-recepcion">
+                  Filtrar por estado
+                </label>
+                <select
+                  id="estado-orden-recepcion"
+                  value={filtroEstadoOrden}
+                  onChange={(e) => setFiltroEstadoOrden(e.target.value as 'PENDIENTE' | 'PARCIAL' | '')}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                >
+                  <option value="">Todos los estados</option>
+                  <option value="PENDIENTE">Pendiente</option>
+                  <option value="PARCIAL">Parcial</option>
+                </select>
               </div>
             )}
-            {ordenesPorRecibir.map((oc) => (
-              <button
-                key={oc.idOrdenCompra}
-                onClick={() => handleSelectOC(oc)}
-                className={`w-full text-left px-5 py-4 hover:bg-slate-50 transition-colors ${
-                  selectedOC?.idOrdenCompra === oc.idOrdenCompra
-                    ? 'bg-slate-50 border-l-2 border-slate-900'
-                    : ''
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-slate-900">
-                    {oc.numeroOrden}
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
+            {panelLateral === 'ordenes' ? (
+              ordenesFiltradas.length === 0 ? (
+                <div className="px-4 py-8 text-center">
+                  {ordenesPorRecibir.length === 0 ? (
+                    <>
+                      <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-green-400" />
+                      <p className="text-sm font-semibold text-slate-600">Todo al día</p>
+                      <p className="text-xs text-slate-400">No hay órdenes pendientes ni parciales</p>
+                    </>
+                  ) : (
+                    <>
+                      <Search className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                      <p className="text-sm font-semibold text-slate-600">No hay órdenes coincidentes</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBusquedaOrden('');
+                          setFiltroEstadoOrden('');
+                        }}
+                        className="mt-2 text-xs font-semibold text-blue-700 hover:text-blue-900"
+                      >
+                        Limpiar filtros
+                      </button>
+                    </>
+                  )}
                 </div>
-                <p className="text-sm font-semibold text-slate-700 mt-1">
-                  {oc.razonSocialProveedor}
-                </p>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {oc.items.length} ítem(s) · Emisión: {formatFecha(oc.fechaEmision)}
-                </p>
-                <div className="mt-1.5 flex items-center justify-between">
-                  <BadgeEstadoOrden estado={oc.estado} />
-                  <span className="text-xs font-semibold text-slate-500">
-                    {formatMoney(oc.montoTotal)}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {/* History */}
-          {informesRegistrados.length > 0 && (
-            <div className="border-t border-slate-200">
-              <div className="px-5 py-3 bg-slate-50">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Informes Registrados
-                </p>
+              ) : (
+                ordenesFiltradas.map((oc) => (
+                  <button
+                    key={oc.idOrdenCompra}
+                    onClick={() => handleSelectOC(oc)}
+                    className={`w-full text-left px-5 py-4 transition-colors hover:bg-slate-50 ${
+                      selectedOC?.idOrdenCompra === oc.idOrdenCompra
+                        ? 'border-l-2 border-slate-900 bg-slate-50'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold text-slate-900">
+                        {oc.numeroOrden}
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                    </div>
+                    <p className="mt-1 text-sm font-semibold text-slate-700">
+                      {oc.razonSocialProveedor}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      {oc.items.length} ítem(s) · Emisión: {formatFecha(oc.fechaEmision)}
+                    </p>
+                    <div className="mt-1.5 flex items-center justify-between">
+                      <BadgeEstadoOrden estado={oc.estado} />
+                      <span className="text-xs font-semibold text-slate-500">
+                        {formatMoney(oc.montoTotal)}
+                      </span>
+                    </div>
+                  </button>
+                ))
+              )
+            ) : informesRegistrados.length === 0 ? (
+              <div className="px-4 py-8 text-center">
+                <FileText className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                <p className="text-sm font-semibold text-slate-600">Sin informes registrados</p>
+                <p className="text-xs text-slate-400">Los informes aparecerán aquí al registrar una recepción</p>
               </div>
-              <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+            ) : (
+              <>
                 {informesRegistrados.map((inf) => (
                   <button
                     key={inf.idRecepcion}
@@ -386,9 +480,9 @@ export default function RecepcionDashboard({
                     </p>
                   </button>
                 ))}
-              </div>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
 
         {/* Right Panel */}
