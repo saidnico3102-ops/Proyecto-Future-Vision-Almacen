@@ -117,3 +117,100 @@ input[type='range']::-moz-range-thumb {
     }
   }
 }
+
+.titulo-impresion-informe {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body.imprimir-informe-recepcion * {
+    visibility: hidden !important;
+  }
+
+  body.imprimir-informe-recepcion #informe-recepcion-imprimible,
+  body.imprimir-informe-recepcion #informe-recepcion-imprimible * {
+    visibility: visible !important;
+  }
+
+  body.imprimir-informe-recepcion #recepcion-dashboard,
+  body.imprimir-informe-recepcion #recepcion-contenido,
+  body.imprimir-informe-recepcion #panel-recepcion {
+    display: block !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body.imprimir-informe-recepcion #admin-shell,
+  body.imprimir-informe-recepcion #admin-main-content {
+    display: block !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  body.imprimir-informe-recepcion #informe-recepcion-imprimible {
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    width: 160mm !important;
+    max-width: 160mm !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    color: #0f172a !important;
+    font-size: 10pt !important;
+  }
+
+  body.imprimir-informe-recepcion #informe-recepcion-imprimible > :not(:last-child) {
+    margin-bottom: 10pt !important;
+  }
+
+  body.imprimir-informe-recepcion .titulo-impresion-informe {
+    display: block !important;
+    margin-bottom: 16pt;
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 8pt;
+  }
+
+  body.imprimir-informe-recepcion .titulo-impresion-informe p {
+    margin: 0 0 4pt;
+    color: #475569;
+    font-size: 9pt;
+  }
+
+  body.imprimir-informe-recepcion .titulo-impresion-informe h1 {
+    margin: 0;
+    font-size: 18pt;
+    font-weight: 700;
+  }
+
+  body.imprimir-informe-recepcion .print-hide {
+    display: none !important;
+  }
+
+  body.imprimir-informe-recepcion #informe-recepcion-imprimible > div {
+    break-inside: avoid;
+    overflow: visible !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+
+  body.imprimir-informe-recepcion #informe-recepcion-imprimible table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  body.imprimir-informe-recepcion #informe-recepcion-imprimible th,
+  body.imprimir-informe-recepcion #informe-recepcion-imprimible td {
+    border-bottom: 1px solid #cbd5e1;
+    color: #0f172a !important;
+  }
+}

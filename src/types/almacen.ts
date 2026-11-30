@@ -5,7 +5,7 @@ import type { Rol } from '@/types/auth';
 
 // ─── Enumeraciones (DC) ───────────────────────────────────────────────────────
 
-export type EstadoOrden = 'PENDIENTE' | 'PARCIAL' | 'ATENDIDA';
+export type EstadoOrden = 'PENDIENTE' | 'PARCIAL' | 'ATENDIDA' | 'CERRADA';
 
 export type EstadoAjuste = 'PENDIENTE' | 'APROBADO' | 'ANULADO' | 'RECHAZADO';
 

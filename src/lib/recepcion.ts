@@ -49,6 +49,7 @@ export interface InformeRecepcionResumen {
   tieneIncidencia: boolean;
   observaciones: string | null;
   numeroOrden: string;
+  estadoOrden: EstadoOrden;
   razonSocialProveedor: string;
   encargadoRecepcion: string;
   numeroFactura: string;
@@ -93,6 +94,7 @@ interface FilaInforme {
   tiene_incidencia: boolean;
   observaciones: string | null;
   numero_orden: string;
+  estado_orden: EstadoOrden;
   razon_social: string;
   encargado_rec: string;
   numero_factura: string;
@@ -178,6 +180,7 @@ export async function obtenerDatosRecepcion(): Promise<{
               ir.tiene_incidencia,
               ir.observaciones,
               oc.numero_orden,
+              oc.estado AS estado_orden,
               pr.razon_social,
               u.nombre_completo AS encargado_rec,
               f.numero_factura,
@@ -272,6 +275,7 @@ export async function obtenerDatosRecepcion(): Promise<{
     tieneIncidencia: i.tiene_incidencia,
     observaciones: i.observaciones,
     numeroOrden: i.numero_orden,
+    estadoOrden: i.estado_orden,
     razonSocialProveedor: i.razon_social,
     encargadoRecepcion: i.encargado_rec,
     numeroFactura: i.numero_factura,
@@ -374,6 +378,10 @@ export async function registrarInformeRecepcion(
     if (orden.estado === 'ATENDIDA') {
       await client.query('ROLLBACK');
       return { ok: false, message: 'Esta orden de compra ya fue atendida por completo.' };
+    }
+    if (orden.estado === 'CERRADA') {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'Esta orden fue cerrada y ya no admite nuevas recepciones.' };
     }
 
     const detalleOrdenRes = await client.query<{
@@ -552,6 +560,71 @@ export async function registrarInformeRecepcion(
       return { ok: false, message: 'Ese número de guía de remisión ya fue registrado anteriormente.' };
     }
     return { ok: false, message: `No se pudo registrar la recepción: ${msg}` };
+  } finally {
+    client.release();
+  }
+}
+
+export async function cerrarOrdenParcial(entrada: {
+  idOrdenCompra: number;
+  idEncargadoRec: number;
+}): Promise<ResultadoRecepcion> {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+
+    const recUser = await client.query<{ usuario_id: number }>(
+      `SELECT usuario_id FROM encargado_recepcion WHERE usuario_id = $1`,
+      [entrada.idEncargadoRec],
+    );
+    if (recUser.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'Solo un Encargado de Recepción puede cerrar órdenes parciales.' };
+    }
+
+    const ordenRes = await client.query<{ estado: EstadoOrden }>(
+      `SELECT estado FROM orden_compra WHERE orden_compra_id = $1 FOR UPDATE`,
+      [entrada.idOrdenCompra],
+    );
+    const orden = ordenRes.rows[0];
+    if (!orden) {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'La orden de compra no existe.' };
+    }
+    if (orden.estado !== 'PARCIAL') {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'Solo se pueden cerrar órdenes que estén en estado PARCIAL.' };
+    }
+
+    const incidenciaRes = await client.query<{ recepcion_id: number }>(
+      `SELECT recepcion_id
+         FROM informe_recepcion
+        WHERE orden_compra_id = $1 AND tiene_incidencia = TRUE
+        LIMIT 1`,
+      [entrada.idOrdenCompra],
+    );
+    if (incidenciaRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return {
+        ok: false,
+        message: 'No se puede cerrar: la orden parcial debe tener un informe de recepción con incidencia registrada.',
+      };
+    }
+
+    await client.query(
+      `UPDATE orden_compra SET estado = 'CERRADA' WHERE orden_compra_id = $1`,
+      [entrada.idOrdenCompra],
+    );
+    await client.query('COMMIT');
+
+    return {
+      ok: true,
+      message: 'Orden cerrada con incidencia. El saldo no recibido se conserva en el historial y no se modifica el stock.',
+    };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    const msg = error instanceof Error ? error.message : 'Error inesperado';
+    return { ok: false, message: `No se pudo cerrar la orden: ${msg}` };
   } finally {
     client.release();
   }

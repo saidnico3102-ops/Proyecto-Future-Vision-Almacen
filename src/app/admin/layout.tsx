@@ -18,13 +18,13 @@ export default async function AdminLayout({
   if (!session) redirect('/login');
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div id="admin-shell" className="min-h-screen bg-slate-50 flex">
       <SessionTimeout />
       {/* Sidebar */}
       <AdminSidebar session={session} />
 
       {/* Main Content */}
-      <div className="flex-1 ml-60 min-h-screen flex flex-col">
+      <div id="admin-main-content" className="flex-1 ml-60 min-h-screen flex flex-col">
         {children}
       </div>
     </div>

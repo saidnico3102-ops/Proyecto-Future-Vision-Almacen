@@ -12,6 +12,7 @@ import {
   FileText,
 } from 'lucide-react';
 import type { Rol } from '@/types/auth';
+import type { EstadoOrden } from '@/types/almacen';
 import type {
   ProveedorCompra,
   ProductoCatalogoCompra,
@@ -39,7 +40,7 @@ function formatFecha(iso: string): string {
   });
 }
 
-function EstadoOrdenBadge({ estado }: { estado: 'PENDIENTE' | 'PARCIAL' | 'ATENDIDA' }) {
+function EstadoOrdenBadge({ estado }: { estado: EstadoOrden }) {
   if (estado === 'ATENDIDA') {
     return (
       <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-green-100 text-green-700">
@@ -51,6 +52,13 @@ function EstadoOrdenBadge({ estado }: { estado: 'PENDIENTE' | 'PARCIAL' | 'ATEND
     return (
       <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700">
         Parcial
+      </span>
+    );
+  }
+  if (estado === 'CERRADA') {
+    return (
+      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 text-slate-700">
+        Cerrada
       </span>
     );
   }

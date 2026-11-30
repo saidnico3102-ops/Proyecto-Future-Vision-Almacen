@@ -16,7 +16,8 @@ import type {
   OrdenCompraRecepcion,
   InformeRecepcionResumen,
 } from '@/lib/recepcion';
-import { registrarRecepcionAction } from './actions';
+import type { EstadoOrden } from '@/types/almacen';
+import { cerrarOrdenParcialAction, registrarRecepcionAction } from './actions';
 import { ToastContainer, useToast } from '@/components/admin/Toast';
 
 interface ItemFormState {
@@ -38,7 +39,7 @@ function formatFecha(iso: string): string {
   });
 }
 
-function BadgeEstadoOrden({ estado }: { estado: 'PENDIENTE' | 'PARCIAL' | 'ATENDIDA' }) {
+function BadgeEstadoOrden({ estado }: { estado: EstadoOrden }) {
   if (estado === 'PARCIAL') {
     return (
       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700">
@@ -50,6 +51,13 @@ function BadgeEstadoOrden({ estado }: { estado: 'PENDIENTE' | 'PARCIAL' | 'ATEND
     return (
       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-green-100 text-green-700">
         Atendida
+      </span>
+    );
+  }
+  if (estado === 'CERRADA') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 text-slate-700">
+        Cerrada
       </span>
     );
   }
@@ -82,7 +90,9 @@ export default function RecepcionDashboard({
   const [observaciones, setObservaciones] = useState('');
   const [itemStates, setItemStates] = useState<Record<number, ItemFormState>>({});
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [showCloseOrderModal, setShowCloseOrderModal] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isClosingOrder, setIsClosingOrder] = useState(false);
 
   const { toasts, addToast, removeToast } = useToast();
 
@@ -91,7 +101,7 @@ export default function RecepcionDashboard({
     setSelectedOC(oc);
     setNumeroFactura('');
     setFechaEmisionFactura(hoy);
-    setMontoTotalFactura(oc.montoTotal.toFixed(2));
+    setMontoTotalFactura('');
     setNumeroGuia('');
     setFechaTrasladoGuia(hoy);
     setTransportistaGuia('');
@@ -112,6 +122,17 @@ export default function RecepcionDashboard({
   const handleSelectInforme = (inf: InformeRecepcionResumen) => {
     setSelectedOC(null);
     setSelectedInforme(inf);
+  };
+
+  const imprimirInforme = () => {
+    const claseImpresion = 'imprimir-informe-recepcion';
+    document.body.classList.add(claseImpresion);
+    window.addEventListener(
+      'afterprint',
+      () => document.body.classList.remove(claseImpresion),
+      { once: true },
+    );
+    window.print();
   };
 
   const updateItem = (
@@ -232,15 +253,35 @@ export default function RecepcionDashboard({
     }
   };
 
+  const handleClosePartialOrder = async () => {
+    if (!selectedOC || selectedOC.estado !== 'PARCIAL') return;
+    setIsClosingOrder(true);
+    try {
+      const res = await cerrarOrdenParcialAction(selectedOC.idOrdenCompra);
+      if (!res.ok) {
+        addToast('error', 'No se pudo cerrar la orden', res.message);
+        return;
+      }
+      addToast('success', 'Orden cerrada', res.message);
+      setShowCloseOrderModal(false);
+      setSelectedOC(null);
+    } finally {
+      setIsClosingOrder(false);
+    }
+  };
+
   const totalUnidadesAIngresar = selectedOC
     ? selectedOC.items.reduce((acc, item) => {
         const st = itemStates[item.idProducto];
         return acc + Math.max(0, (st?.cantidadRecibida ?? 0) - (st?.cantidadDanada ?? 0));
       }, 0)
     : 0;
+  const saldoPendienteCierre = selectedOC
+    ? selectedOC.items.reduce((acc, item) => acc + item.cantidadPendiente, 0)
+    : 0;
 
   return (
-    <div className="flex-1 flex flex-col">
+    <div id="recepcion-dashboard" className="flex-1 flex flex-col">
       {/* Header */}
       <div className="px-8 pt-8 pb-6 border-b border-slate-200 bg-white">
         <h1 className="text-2xl font-black text-slate-900 tracking-tight">
@@ -248,7 +289,7 @@ export default function RecepcionDashboard({
         </h1>
       </div>
 
-      <div className="flex flex-1 overflow-hidden">
+      <div id="recepcion-contenido" className="flex flex-1 overflow-hidden">
         {/* OC List & History */}
         <div className="w-80 border-r border-slate-200 bg-white flex flex-col shrink-0">
           <div className="px-5 py-4 border-b border-slate-100">
@@ -323,14 +364,21 @@ export default function RecepcionDashboard({
                       <span className="font-mono text-xs font-bold text-slate-700">
                         {inf.numeroInforme} · {inf.numeroOrden}
                       </span>
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                          inf.tieneIncidencia
-                            ? 'bg-orange-100 text-orange-700'
-                            : 'bg-green-100 text-green-700'
-                        }`}
-                      >
-                        {inf.tieneIncidencia ? 'Incidencia' : 'Conforme'}
+                      <span className="flex items-center gap-1">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            inf.tieneIncidencia
+                              ? 'bg-orange-100 text-orange-700'
+                              : 'bg-green-100 text-green-700'
+                          }`}
+                        >
+                          {inf.tieneIncidencia ? 'Incidencia' : 'Conforme'}
+                        </span>
+                        {inf.estadoOrden === 'CERRADA' && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 text-slate-700">
+                            Cerrada
+                          </span>
+                        )}
                       </span>
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5 truncate">
@@ -344,7 +392,7 @@ export default function RecepcionDashboard({
         </div>
 
         {/* Right Panel */}
-        <div className="flex-1 overflow-y-auto p-8">
+        <div id="panel-recepcion" className="flex-1 overflow-y-auto p-8">
           {!selectedOC && !selectedInforme ? (
             <div className="h-full flex flex-col items-center justify-center text-center">
               <ClipboardList className="w-14 h-14 text-slate-200 mb-4" />
@@ -356,7 +404,11 @@ export default function RecepcionDashboard({
               </p>
             </div>
           ) : selectedInforme ? (
-            <div className="max-w-3xl space-y-6">
+            <div id="informe-recepcion-imprimible" className="max-w-3xl space-y-6">
+              <div className="titulo-impresion-informe">
+                <p>Future Vision · Control de almacén</p>
+                <h1>Informe de Recepción</h1>
+              </div>
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
                 <div className="flex items-start justify-between">
                   <div>
@@ -372,18 +424,21 @@ export default function RecepcionDashboard({
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span
-                      className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${
-                        selectedInforme.tieneIncidencia
-                          ? 'bg-orange-100 text-orange-700'
-                          : 'bg-green-100 text-green-700'
-                      }`}
-                    >
-                      {selectedInforme.tieneIncidencia ? 'Con Incidencia' : 'Conforme'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${
+                          selectedInforme.tieneIncidencia
+                            ? 'bg-orange-100 text-orange-700'
+                            : 'bg-green-100 text-green-700'
+                        }`}
+                      >
+                        {selectedInforme.tieneIncidencia ? 'Con Incidencia' : 'Conforme'}
+                      </span>
+                      <BadgeEstadoOrden estado={selectedInforme.estadoOrden} />
+                    </div>
                     <button
-                      onClick={() => window.print()}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-700 transition-colors"
+                      onClick={imprimirInforme}
+                      className="print-hide flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-700 transition-colors"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       Imprimir
@@ -398,7 +453,7 @@ export default function RecepcionDashboard({
                       {selectedInforme.numeroFactura}
                     </p>
                     <p className="text-xs text-slate-500 mt-1">
-                      Emisión: {selectedInforme.fechaFactura} · Monto:{' '}
+                      Emisión: {selectedInforme.fechaFactura} · Monto facturado:{' '}
                       {formatMoney(selectedInforme.montoFactura)}
                     </p>
                   </div>
@@ -504,7 +559,17 @@ export default function RecepcionDashboard({
                       RUC: {selectedOC.rucProveedor} · Monto OC: {formatMoney(selectedOC.montoTotal)}
                     </p>
                   </div>
-                  <BadgeEstadoOrden estado={selectedOC.estado} />
+                  <div className="flex flex-col items-end gap-2">
+                    <BadgeEstadoOrden estado={selectedOC.estado} />
+                    {selectedOC.estado === 'PARCIAL' && (
+                      <button
+                        onClick={() => setShowCloseOrderModal(true)}
+                        className="text-xs font-semibold text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                      >
+                        Cerrar orden parcial
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Factura */}
@@ -524,6 +589,7 @@ export default function RecepcionDashboard({
                         placeholder="Ej: F001-004521"
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
+                      <p className="mt-1 text-[11px] text-slate-400">Copia el número impreso en la factura del proveedor.</p>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">
@@ -535,10 +601,11 @@ export default function RecepcionDashboard({
                         onChange={(e) => setFechaEmisionFactura(e.target.value)}
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
+                      <p className="mt-1 text-[11px] text-slate-400">Usa la fecha de emisión que figura en la factura.</p>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-                        Monto Total (S/) *
+                        Monto facturado para esta entrega (S/) *
                       </label>
                       <input
                         type="number"
@@ -548,6 +615,9 @@ export default function RecepcionDashboard({
                         onChange={(e) => setMontoTotalFactura(e.target.value)}
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Copia el importe de la factura de este envío. Se registra como documento; no es un pago ni el saldo de la orden.
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -569,6 +639,7 @@ export default function RecepcionDashboard({
                         placeholder="Ej: T001-001204"
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
+                      <p className="mt-1 text-[11px] text-slate-400">Copia el número impreso en la guía que acompaña la mercadería.</p>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">
@@ -580,6 +651,7 @@ export default function RecepcionDashboard({
                         onChange={(e) => setFechaTrasladoGuia(e.target.value)}
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
+                      <p className="mt-1 text-[11px] text-slate-400">Registra la fecha de traslado indicada en la guía.</p>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">
@@ -592,6 +664,7 @@ export default function RecepcionDashboard({
                         placeholder="Ej: Transportes Norte SAC"
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
+                      <p className="mt-1 text-[11px] text-slate-400">Indica la empresa o persona que realizó el traslado, según la guía.</p>
                     </div>
                   </div>
                 </div>
@@ -601,9 +674,6 @@ export default function RecepcionDashboard({
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm">
                 <div className="px-6 py-4 border-b border-slate-100">
                   <h3 className="font-bold text-slate-900">Productos a Recibir</h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Verifica las cantidades recibidas, dañadas y faltantes de cada SKU
-                  </p>
                 </div>
 
                 <div className="divide-y divide-slate-100">
@@ -772,8 +842,8 @@ export default function RecepcionDashboard({
                 Orden: <strong className="text-slate-900">{selectedOC.numeroOrden}</strong>
               </p>
               <p>
-                Factura: <strong className="text-slate-900">{numeroFactura}</strong> (
-                {formatMoney(Number(montoTotalFactura))})
+                Factura: <strong className="text-slate-900">{numeroFactura}</strong> · Monto facturado:{' '}
+                {formatMoney(Number(montoTotalFactura))}
               </p>
               <p>
                 Guía: <strong className="text-slate-900">{numeroGuia}</strong> —{' '}
@@ -804,6 +874,60 @@ export default function RecepcionDashboard({
                 className="px-5 py-2 text-sm font-semibold bg-slate-900 text-white rounded-xl hover:bg-slate-700 disabled:opacity-50"
               >
                 {isSaving ? 'Guardando...' : 'Confirmar e Ingresar Stock'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCloseOrderModal && selectedOC?.estado === 'PARCIAL' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div
+            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            onClick={() => !isClosingOrder && setShowCloseOrderModal(false)}
+          />
+          <div className="relative mx-4 w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="font-black text-slate-900">Cerrar orden parcial</h3>
+              <button
+                onClick={() => setShowCloseOrderModal(false)}
+                disabled={isClosingOrder}
+                className="rounded-lg p-1.5 hover:bg-slate-100"
+                aria-label="Cerrar ventana"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mb-5 space-y-3 text-sm text-slate-600">
+              <p>
+                La orden <strong className="text-slate-900">{selectedOC.numeroOrden}</strong> dejará
+                de aparecer en «Órdenes por Recibir» y quedará en el historial como <strong>CERRADA</strong>.
+              </p>
+              <p>
+                El saldo faltante y la incidencia registrada se conservarán. Esta acción no ingresa
+                unidades ni modifica el stock.
+              </p>
+              <p>
+                Saldo pendiente de recepción: <strong>{saldoPendienteCierre} pares</strong>.
+              </p>
+              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-800">
+                Confirma solo si ya se decidió que el proveedor no entregará el saldo pendiente.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowCloseOrderModal(false)}
+                disabled={isClosingOrder}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleClosePartialOrder}
+                disabled={isClosingOrder}
+                className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
+              >
+                {isClosingOrder ? 'Cerrando...' : 'Confirmar cierre'}
               </button>
             </div>
           </div>
