@@ -23,6 +23,7 @@ import { ToastContainer, useToast } from '@/components/admin/Toast';
 
 const STATUS_MAP: Record<EstadoSolicitud, { label: string; cls: string }> = {
   PENDIENTE: { label: 'Pendiente', cls: 'bg-amber-100 text-amber-700' },
+  PARCIAL: { label: 'Parcial', cls: 'bg-blue-100 text-blue-700' },
   ATENDIDA: { label: 'Atendida', cls: 'bg-green-100 text-green-700' },
   RECHAZADA: { label: 'Rechazada', cls: 'bg-red-100 text-red-700' },
 };
@@ -35,6 +36,10 @@ function formatFechaHora(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function saldoPendiente(cantidadSolicitada: number, cantidadDespachada: number): number {
+  return Math.max(cantidadSolicitada - cantidadDespachada, 0);
 }
 
 export default function DespachoDashboard({
@@ -55,6 +60,8 @@ export default function DespachoDashboard({
 
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [ventasConfirmoParcial, setVentasConfirmoParcial] = useState(false);
+  const [autorizadoPorVentas, setAutorizadoPorVentas] = useState('');
+  const [observacionParcial, setObservacionParcial] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -88,10 +95,15 @@ export default function DespachoDashboard({
     setShowRejectModal(false);
     setRejectionReason('');
     setVentasConfirmoParcial(false);
+    setAutorizadoPorVentas('');
+    setObservacionParcial('');
 
     const inicial: Record<number, number> = {};
     for (const item of req.items) {
-      inicial[item.idProducto] = Math.min(item.cantidadSolicitada, item.stockDisponible);
+      inicial[item.idProducto] = Math.min(
+        saldoPendiente(item.cantidadSolicitada, item.cantidadDespachada),
+        item.stockDisponible,
+      );
     }
     setCantidadesDespacho(inicial);
   };
@@ -115,7 +127,7 @@ export default function DespachoDashboard({
         };
         const solItem = selected.items.find((x) => x.idProducto === it.idProducto);
         cants[it.idProducto] = Math.min(
-          solItem?.cantidadSolicitada ?? 0,
+          solItem ? saldoPendiente(solItem.cantidadSolicitada, solItem.cantidadDespachada) : 0,
           it.stockDisponible,
         );
       }
@@ -140,24 +152,29 @@ export default function DespachoDashboard({
     selected.items.every((it) => {
       const cant = cantidadesDespacho[it.idProducto] ?? 0;
       const stock = stockPorProducto[it.idProducto]?.stockDisponible ?? it.stockDisponible;
-      return cant > 0 && cant <= stock;
-    });
+      return Number.isInteger(cant) && cant >= 0 && cant <= Math.min(
+        saldoPendiente(it.cantidadSolicitada, it.cantidadDespachada),
+        stock,
+      );
+    }) && selected.items.some((it) => (cantidadesDespacho[it.idProducto] ?? 0) > 0);
 
     // Despacho parcial: se despacha menos de lo que pidió el Área de Ventas
   const totalSolicitado = selected
-    ? selected.items.reduce((s, it) => s + it.cantidadSolicitada, 0)
+    ? selected.items.reduce((s, it) => s + saldoPendiente(it.cantidadSolicitada, it.cantidadDespachada), 0)
     : 0;
   const totalADespachar = selected
     ? selected.items.reduce(
-        (s, it) => s + (cantidadesDespacho[it.idProducto] ?? it.cantidadSolicitada),
+        (s, it) => s + (cantidadesDespacho[it.idProducto] ?? 0),
         0,
       )
     : 0;
   const esParcial =
     selected !== null &&
     selected.items.some(
-      (it) => (cantidadesDespacho[it.idProducto] ?? it.cantidadSolicitada) < it.cantidadSolicitada,
+      (it) => saldoPendiente(it.cantidadSolicitada, it.cantidadDespachada) > 0 &&
+        (cantidadesDespacho[it.idProducto] ?? 0) < saldoPendiente(it.cantidadSolicitada, it.cantidadDespachada),
     );
+  const solicitudAbierta = selected?.estado === 'PENDIENTE' || selected?.estado === 'PARCIAL';
 
   const handleOpenConfirm = () => {
     if (!selected) return;
@@ -184,9 +201,12 @@ export default function DespachoDashboard({
       const res = await confirmarDespachoAction({
         idSolicitud: selected.idSolicitud,
         datosTraslado,
+        ventasConfirmoParcial,
+        autorizadoPorVentas,
+        observacionParcial,
         items: selected.items.map((it) => ({
           idProducto: it.idProducto,
-          cantidadDespachada: cantidadesDespacho[it.idProducto] ?? it.cantidadSolicitada,
+          cantidadDespachada: cantidadesDespacho[it.idProducto] ?? 0,
         })),
       });
 
@@ -265,6 +285,7 @@ export default function DespachoDashboard({
             >
               <option value="">Todos los estados</option>
               <option value="PENDIENTE">Pendientes</option>
+              <option value="PARCIAL">Parciales</option>
               <option value="ATENDIDA">Atendidas</option>
               <option value="RECHAZADA">Rechazadas</option>
             </select>
@@ -359,7 +380,7 @@ export default function DespachoDashboard({
                       {formatFechaHora(selected.fechaDespacho)}
                     </p>
                     {selected.datosTraslado && (
-                      <p className="text-xs text-green-800 pt-1">
+                      <p className="text-xs text-green-800 pt-1 whitespace-pre-line">
                         <strong>Traslado:</strong> {selected.datosTraslado}
                       </p>
                     )}
@@ -376,11 +397,11 @@ export default function DespachoDashboard({
                   {selected.items.map((item) => {
                     const infoStock = stockPorProducto[item.idProducto];
                     const stockActual = infoStock?.stockDisponible ?? item.stockDisponible;
-                    const suficiente = infoStock
+                    const pendiente = saldoPendiente(item.cantidadSolicitada, item.cantidadDespachada);
+                    const suficiente = pendiente === 0 || (infoStock
                       ? infoStock.suficiente
-                      : stockActual >= item.cantidadSolicitada;
-                    const cantDesp =
-                      cantidadesDespacho[item.idProducto] ?? item.cantidadSolicitada;
+                      : stockActual >= pendiente);
+                    const cantDesp = cantidadesDespacho[item.idProducto] ?? 0;
 
                     return (
                       <div key={item.idDetalleSol} className="px-6 py-4">
@@ -397,6 +418,8 @@ export default function DespachoDashboard({
                               <span className="font-bold text-slate-700">
                                 {item.cantidadSolicitada}
                               </span>
+                              {' · '}Despachado: <span className="font-bold text-green-700">{item.cantidadDespachada}</span>
+                              {' · '}Pendiente: <span className="font-bold text-amber-700">{saldoPendiente(item.cantidadSolicitada, item.cantidadDespachada)}</span>
                               {selected.estado === 'ATENDIDA' && item.cantidadDespachada !== null && (
                                 <>
                                   {' · '}Despachado:{' '}
@@ -413,14 +436,14 @@ export default function DespachoDashboard({
                             )}
                           </div>
 
-                          {stockVerified && selected.estado === 'PENDIENTE' && (
+                          {stockVerified && solicitudAbierta && pendiente > 0 && (
                             <div className="flex items-center gap-3">
                               <div className="text-center">
                                 <p className="text-[10px] text-slate-400 mb-1">Despachar</p>
                                 <input
                                   type="number"
                                   min={0}
-                                  max={Math.min(item.cantidadSolicitada, stockActual)}
+                                  max={Math.min(pendiente, stockActual)}
                                   value={cantDesp}
                                   onChange={(e) =>
                                     setCantidadesDespacho((prev) => ({
@@ -450,7 +473,7 @@ export default function DespachoDashboard({
                 </div>
 
                 {/* Datos de traslado (DA_CU01) */}
-                {selected.estado === 'PENDIENTE' && stockVerified && (
+                {solicitudAbierta && stockVerified && (
                   <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50">
                     <label className="block text-xs font-semibold text-slate-600 mb-1.5">
                       Datos de Traslado *
@@ -466,7 +489,7 @@ export default function DespachoDashboard({
                 )}
 
                 {/* Actions */}
-                {selected.estado === 'PENDIENTE' && (
+                {solicitudAbierta && (
                   <div className="px-6 py-5 border-t border-slate-100 flex flex-wrap gap-3">
                     {!stockVerified ? (
                       <button
@@ -487,14 +510,16 @@ export default function DespachoDashboard({
                           <PackageMinus className="w-4 h-4" />
                           Registrar Despacho
                         </button>
-                        <button
-                          onClick={() => setShowRejectModal(true)}
-                          disabled={isProcessing}
-                          className="flex items-center gap-2 px-5 py-2.5 bg-red-50 text-red-600 text-sm font-semibold rounded-xl hover:bg-red-100 border border-red-200 transition-colors"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          Rechazar Solicitud
-                        </button>
+                        {selected.estado === 'PENDIENTE' && (
+                          <button
+                            onClick={() => setShowRejectModal(true)}
+                            disabled={isProcessing}
+                            className="flex items-center gap-2 px-5 py-2.5 bg-red-50 text-red-600 text-sm font-semibold rounded-xl hover:bg-red-100 border border-red-200 transition-colors"
+                          >
+                            <XCircle className="w-4 h-4" />
+                            Rechazar Solicitud
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -537,10 +562,29 @@ export default function DespachoDashboard({
             </div>
             {esParcial && (
               <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 space-y-3">
+                <p>El saldo se mantiene en esta solicitud como PARCIAL hasta completarse.</p>
+                <label className="block text-xs font-semibold text-amber-900">
+                  Persona de Ventas que autorizó *
+                  <input
+                    value={autorizadoPorVentas}
+                    onChange={(e) => setAutorizadoPorVentas(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-normal text-slate-800"
+                    placeholder="Nombre de quien confirmó"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-amber-900">
+                  Observación del despacho parcial *
+                  <textarea
+                    value={observacionParcial}
+                    onChange={(e) => setObservacionParcial(e.target.value)}
+                    rows={2}
+                    className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-normal text-slate-800"
+                    placeholder="Acuerdo con Ventas y motivo de la entrega parcial"
+                  />
+                </label>
                 <p className="font-semibold">
                   Despacho parcial: se enviarán {totalADespachar} de {totalSolicitado} pares solicitados.
                 </p>
-                <p>El resto deberá pedirse en una nueva solicitud.</p>
                 <label className="flex items-start gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -564,7 +608,7 @@ export default function DespachoDashboard({
               </button>
               <button
                 onClick={handleConfirmDispatch}
-                disabled={isProcessing || (esParcial && !ventasConfirmoParcial)}
+                disabled={isProcessing || (esParcial && (!ventasConfirmoParcial || !autorizadoPorVentas.trim() || !observacionParcial.trim()))}
                 className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-700 disabled:opacity-50"
               >
                 {isProcessing ? 'Despachando...' : 'Confirmar Despacho'}

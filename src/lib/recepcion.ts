@@ -376,6 +376,54 @@ export async function registrarInformeRecepcion(
       return { ok: false, message: 'Esta orden de compra ya fue atendida por completo.' };
     }
 
+    const detalleOrdenRes = await client.query<{
+      producto_id: number;
+      cantidad_solicitada: number;
+      cantidad_buena_acumulada: number;
+    }>(
+      `SELECT doc.producto_id,
+              doc.cantidad_solicitada,
+              COALESCE(SUM(dr.cantidad_recibida - dr.cantidad_danada), 0)::int AS cantidad_buena_acumulada
+         FROM detalle_orden_compra doc
+         LEFT JOIN informe_recepcion ir ON ir.orden_compra_id = doc.orden_compra_id
+         LEFT JOIN detalle_recepcion dr
+                ON dr.recepcion_id = ir.recepcion_id AND dr.producto_id = doc.producto_id
+        WHERE doc.orden_compra_id = $1
+        GROUP BY doc.producto_id, doc.cantidad_solicitada`,
+      [entrada.idOrdenCompra],
+    );
+    if (detalleOrdenRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'La orden no tiene productos registrados.' };
+    }
+
+    const cantidadesRecibidas = new Map<number, EntradaDetalleRecepcion>();
+    for (const item of entrada.items) {
+      if (cantidadesRecibidas.has(item.idProducto)) {
+        await client.query('ROLLBACK');
+        return { ok: false, message: 'No repitas el mismo producto en una recepción.' };
+      }
+      cantidadesRecibidas.set(item.idProducto, item);
+    }
+    const detalleIds = new Set(detalleOrdenRes.rows.map((row) => row.producto_id));
+    if ([...cantidadesRecibidas.keys()].some((idProducto) => !detalleIds.has(idProducto))) {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'La recepción incluye un producto que no pertenece a esta orden.' };
+    }
+    for (const row of detalleOrdenRes.rows) {
+      const item = cantidadesRecibidas.get(row.producto_id);
+      if (!item) continue;
+      const pendiente = Math.max(row.cantidad_solicitada - row.cantidad_buena_acumulada, 0);
+      const unidadesQueCubrenOrden = item.cantidadRecibida - item.cantidadDanada + item.cantidadFaltante;
+      if (unidadesQueCubrenOrden > pendiente) {
+        await client.query('ROLLBACK');
+        return {
+          ok: false,
+          message: `La recepción de ${item.idProducto} supera el saldo pendiente de la orden (${pendiente}).`,
+        };
+      }
+    }
+
     const recUser = await client.query<{ usuario_id: number }>(
       `SELECT usuario_id FROM encargado_recepcion WHERE usuario_id = $1`,
       [entrada.idEncargadoRec],

@@ -310,10 +310,10 @@ export async function proponerAjusteInventario(entrada: {
     const conteoRes = await client.query<{
       conteo_id: number;
       producto_id: number;
-      discrepancia: number;
+      stock_fisico_contado: number;
       stock_disponible: number;
     }>(
-      `SELECT rc.conteo_id, rc.producto_id, rc.discrepancia, p.stock_disponible
+      `SELECT rc.conteo_id, rc.producto_id, rc.stock_fisico_contado, p.stock_disponible
          FROM registro_conteo rc
          JOIN producto p ON p.producto_id = rc.producto_id
         WHERE rc.conteo_id = $1
@@ -325,11 +325,12 @@ export async function proponerAjusteInventario(entrada: {
       await client.query('ROLLBACK');
       return { ok: false, message: 'El conteo seleccionado no existe.' };
     }
-    if (conteo.discrepancia === 0) {
+    const cantidadAjustar = conteo.stock_fisico_contado - conteo.stock_disponible;
+    if (cantidadAjustar === 0) {
       await client.query('ROLLBACK');
-      return { ok: false, message: 'Este conteo tuvo cuadre exacto y no requiere ajuste.' };
+      return { ok: false, message: 'El stock actual ya coincide con el conteo. Registra un nuevo conteo si detectas otra diferencia.' };
     }
-    if (conteo.stock_disponible + entrada.cantidadAjustar < 0) {
+    if (conteo.stock_disponible + cantidadAjustar < 0) {
       await client.query('ROLLBACK');
       return {
         ok: false,
@@ -354,7 +355,7 @@ export async function proponerAjusteInventario(entrada: {
       [
         entrada.idConteo,
         entrada.idEncargadoInv,
-        entrada.cantidadAjustar,
+        cantidadAjustar,
         motivo,
         observaciones || null,
       ],

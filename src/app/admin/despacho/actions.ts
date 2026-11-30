@@ -18,6 +18,9 @@ export async function confirmarDespachoAction(payload: {
   idSolicitud: number;
   datosTraslado: string;
   items: { idProducto: number; cantidadDespachada: number }[];
+  ventasConfirmoParcial?: boolean;
+  autorizadoPorVentas?: string;
+  observacionParcial?: string;
 }): Promise<ResultadoDespacho> {
   const session = await exigirAcceso('/admin/despacho');
 
@@ -26,6 +29,9 @@ export async function confirmarDespachoAction(payload: {
     idResponsableDesp: session.usuarioId,
     datosTraslado: payload.datosTraslado,
     items: payload.items,
+    ventasConfirmoParcial: payload.ventasConfirmoParcial,
+    autorizadoPorVentas: payload.autorizadoPorVentas,
+    observacionParcial: payload.observacionParcial,
   });
 
   if (res.ok) {

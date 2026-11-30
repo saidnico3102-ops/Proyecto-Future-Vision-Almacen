@@ -119,7 +119,10 @@ export async function obtenerDatosCompras(): Promise<{
          FROM orden_compra oc
          JOIN proveedor pr ON pr.proveedor_id = oc.proveedor_id
          JOIN usuario u ON u.usuario_id = oc.encargado_inv_id
-        ORDER BY oc.fecha_emision DESC, oc.orden_compra_id DESC`,
+        ORDER BY (oc.estado = 'PARCIAL') DESC,
+                 (oc.estado = 'PENDIENTE') DESC,
+                 oc.fecha_emision DESC,
+                 oc.orden_compra_id DESC`,
     ),
     db.query<FilaDetalleOC>(
       `SELECT doc.detalle_oc_id,

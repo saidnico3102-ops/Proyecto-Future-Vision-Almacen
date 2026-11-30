@@ -220,8 +220,8 @@ export default function AjustesDashboard({
       return;
     }
     const cant = Number(cantidadAjustarStr);
-    if (!Number.isInteger(cant) || cant === 0) {
-      addToast('error', 'Cantidad inválida', 'La cantidad a ajustar debe ser un entero distinto de 0.');
+    if (!Number.isInteger(cant) || cant === 0 || cant !== discrepanciaRecalculada) {
+      addToast('error', 'Discrepancia actualizada', 'El ajuste debe coincidir con la discrepancia calculada del conteo y el stock vigente.');
       return;
     }
     if (conteoSeleccionado.stockActualSistema + cant < 0) {
@@ -685,7 +685,7 @@ export default function AjustesDashboard({
                               <input
                                 type="number"
                                 value={cantidadAjustarStr}
-                                onChange={(e) => setCantidadAjustarStr(e.target.value)}
+                                readOnly
                                 className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 font-bold text-center"
                               />
                               <p className="text-[11px] text-slate-400 mt-1">

@@ -9,7 +9,7 @@ export type EstadoOrden = 'PENDIENTE' | 'PARCIAL' | 'ATENDIDA';
 
 export type EstadoAjuste = 'PENDIENTE' | 'APROBADO' | 'ANULADO' | 'RECHAZADO';
 
-export type EstadoSolicitud = 'PENDIENTE' | 'ATENDIDA' | 'RECHAZADA';
+export type EstadoSolicitud = 'PENDIENTE' | 'PARCIAL' | 'ATENDIDA' | 'RECHAZADA';
 
 export type EstadoProveedor = 'ACTIVO' | 'INHABILITADO';
 

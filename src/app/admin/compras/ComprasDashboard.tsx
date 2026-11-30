@@ -227,6 +227,11 @@ export default function ComprasDashboard({
                     </div>
                     <div className="text-right">
                       <EstadoOrdenBadge estado={oc.estado} />
+                      {oc.estado === 'PARCIAL' && (
+                        <p className="text-[10px] font-semibold text-blue-700 mt-1">
+                          Recepción pendiente de completar
+                        </p>
+                      )}
                       <p className="text-sm font-black text-slate-900 mt-1">
                         {formatMoney(oc.montoTotal)}
                       </p>
