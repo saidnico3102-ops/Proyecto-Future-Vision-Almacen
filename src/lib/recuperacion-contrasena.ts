@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import nodemailer from 'nodemailer';
 import { db } from '@/lib/db';
 
 function hashToken(token: string): string {
@@ -35,38 +36,22 @@ async function enviarCorreoRecuperacion(
   nombre: string,
   enlace: string,
 ): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const remitente = process.env.EMAIL_FROM;
-  if (!apiKey || !remitente) {
-    throw new Error('Falta configurar RESEND_API_KEY o EMAIL_FROM.');
+  const remitente = process.env.GMAIL_USER?.trim();
+  const contrasenaAplicacion = process.env.GMAIL_APP_PASSWORD?.replace(/\s/g, '');
+  if (!remitente || !contrasenaAplicacion) {
+    throw new Error('Falta configurar GMAIL_USER o GMAIL_APP_PASSWORD.');
   }
 
-  const respuesta = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: remitente,
-      to: [correo],
-      subject: 'Recupera tu contraseña | Future Visions',
-      html: `
-        <div style="font-family:Arial,sans-serif;color:#0f172a;line-height:1.6;max-width:560px;margin:0 auto">
-          <h1 style="font-size:22px">Restablecer contraseña</h1>
-          <p>Hola ${escaparHtml(nombre)},</p>
-          <p>Recibimos una solicitud para cambiar la contraseña de tu cuenta de Future Visions.</p>
-          <p style="margin:28px 0"><a href="${enlace}" style="background:#0f172a;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none">Crear nueva contraseña</a></p>
-          <p>El enlace vence en 30 minutos y solo puede utilizarse una vez. Si no solicitaste este cambio, ignora este correo.</p>
-          <p style="font-size:12px;color:#64748b">Si el botón no funciona, copia este enlace en tu navegador:<br><a href="${enlace}">${enlace}</a></p>
-        </div>`,
-    }),
-    cache: 'no-store',
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: { user: remitente, pass: contrasenaAplicacion },
   });
-
-  if (!respuesta.ok) {
-    throw new Error(`El proveedor de correo respondió con estado ${respuesta.status}.`);
-  }
+  await transporter.sendMail({
+    from: `Future Visions <${remitente}>`,
+    to: correo,
+    subject: 'Recupera tu contrasena | Future Visions',
+    html: `<div style="font-family:Arial,sans-serif;color:#0f172a;line-height:1.6;max-width:560px;margin:0 auto"><h1 style="font-size:22px">Restablecer contrasena</h1><p>Hola ${escaparHtml(nombre)},</p><p>Recibimos una solicitud para cambiar la contrasena de tu cuenta de Future Visions.</p><p style="margin:28px 0"><a href="${enlace}" style="background:#0f172a;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none">Crear nueva contrasena</a></p><p>El enlace vence en 30 minutos y solo puede utilizarse una vez. Si no solicitaste este cambio, ignora este correo.</p><p style="font-size:12px;color:#64748b">Si el boton no funciona, copia este enlace en tu navegador:<br><a href="${enlace}">${enlace}</a></p></div>`,
+  });
 }
 
 export async function solicitarRecuperacion(correoIngresado: string): Promise<void> {
@@ -138,7 +123,7 @@ export async function solicitarRecuperacion(correoIngresado: string): Promise<vo
 
     if (process.env.NODE_ENV !== 'production') {
       console.info(`[RECUPERACIÓN LOCAL] Enlace de prueba para ${usuario.correo}: ${enlace}`);
-      if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) return;
+      if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) return;
     }
 
     await enviarCorreoRecuperacion(usuario.correo, usuario.nombre_completo, enlace);
