@@ -296,9 +296,6 @@ export default function ComprasDashboard({
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center">
               <CheckCircle2 className="w-10 h-10 text-slate-300 mx-auto mb-3" />
               <p className="text-sm font-semibold text-slate-700">Solo lectura</p>
-              <p className="text-xs text-slate-400 mt-1">
-                Solo el Encargado de Inventario puede generar nuevas órdenes de compra.
-              </p>
             </div>
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
