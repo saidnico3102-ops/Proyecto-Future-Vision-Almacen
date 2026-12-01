@@ -16,8 +16,8 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 Las cuentas de prueba para acceder a `/login` son:
 
 Correo	
-maria.rojas@futurevisions.pe	Stock Central
-diego.herrera@futurevisions.pe	Stock Central
+aelm.latino2b@gmail.com	Stock Central
+lavado.mejia.alvaro.elias@gmail.com	Stock Central (ADMINISTRADOR)
 ana.torres@futurevisions.pe	Recepción
 carlos.mendoza@futurevisions.pe	Despachos
 
