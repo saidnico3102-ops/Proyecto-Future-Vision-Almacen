@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -16,8 +17,10 @@ import { loginAction } from './actions';
 
 export default function LoginForm({
   showInactivityNotice,
+  showPasswordResetNotice,
 }: {
   showInactivityNotice: boolean;
+  showPasswordResetNotice: boolean;
 }) {
   const router = useRouter();
   const [mostrarContraseña, setMostrarContraseña] = useState(false);
@@ -108,6 +111,12 @@ export default function LoginForm({
             </p>
           )}
 
+          {showPasswordResetNotice && (
+            <p role="status" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-sm text-emerald-800">
+              Tu contraseña se actualizó. Ya puedes iniciar sesión.
+            </p>
+          )}
+
           <form className="space-y-5" onSubmit={handleSubmit} noValidate>
             <div>
               <label
@@ -188,6 +197,12 @@ export default function LoginForm({
               {cargando ? 'Iniciando sesión…' : 'Iniciar sesión'}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
+            <Link
+              href="/login/recuperar"
+              className="mt-4 block text-center text-sm font-medium text-slate-500 transition hover:text-slate-900"
+            >
+              ¿Olvidaste tu contraseña?
+            </Link>
           </form>
 
           <p className="mt-9 text-center text-xs text-slate-400">

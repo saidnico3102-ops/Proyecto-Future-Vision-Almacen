@@ -12,12 +12,17 @@ export const metadata: Metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ motivo?: string }>;
+  searchParams: Promise<{ motivo?: string; recuperada?: string }>;
 }) {
   const session = await getSession();
   if (session) redirect(RUTA_INICIAL[session.rol]);
 
-  const { motivo } = await searchParams;
+  const { motivo, recuperada } = await searchParams;
 
-  return <LoginForm showInactivityNotice={motivo === 'inactividad'} />;
+  return (
+    <LoginForm
+      showInactivityNotice={motivo === 'inactividad'}
+      showPasswordResetNotice={recuperada === '1'}
+    />
+  );
 }
