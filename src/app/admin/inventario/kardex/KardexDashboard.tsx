@@ -130,7 +130,6 @@ export default function KardexDashboard({
       <div className="no-print mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div>
           <p className="text-sm font-bold text-slate-900">Exportar reporte</p>
-          <p className="mt-0.5 text-xs text-slate-500">Se exportarán los movimientos que coinciden con la búsqueda y el tipo seleccionado.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <ExportarReporte onExcel={handleExportExcel} onPdf={handleExportarPdf} />
