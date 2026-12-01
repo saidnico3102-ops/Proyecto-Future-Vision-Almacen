@@ -195,8 +195,16 @@ export default function RecepcionDashboard({
       addToast('error', 'Factura incompleta', 'Ingresa número, fecha de emisión y monto total de la factura.');
       return;
     }
-    if (Number(montoTotalFactura) < 0 || Number.isNaN(Number(montoTotalFactura))) {
+    if (!Number.isFinite(Number(montoTotalFactura)) || Number(montoTotalFactura) < 0) {
       addToast('error', 'Monto inválido', 'El monto total de la factura debe ser mayor o igual a 0.');
+      return;
+    }
+    if (Number(montoTotalFactura) > montoMaximoFactura + 0.001) {
+      addToast(
+        'error',
+        'Monto superior al máximo',
+        `Para los productos recibidos, el monto no puede superar ${formatMoney(montoMaximoFactura)}.`,
+      );
       return;
     }
     if (!numeroGuia.trim() || !fechaTrasladoGuia || !transportistaGuia.trim()) {
@@ -216,6 +224,14 @@ export default function RecepcionDashboard({
           'error',
           'Dato incoherente',
           `En ${item.codigoSKU}, la cantidad dañada (${st.cantidadDanada}) no puede superar a la recibida (${st.cantidadRecibida}).`,
+        );
+        return;
+      }
+      if (st.cantidadRecibida + st.cantidadFaltante !== item.cantidadPendiente) {
+        addToast(
+          'error',
+          'Cantidades incompletas',
+          `En ${item.codigoSKU}, clasifica las ${item.cantidadPendiente} unidades pendientes entre recibidas y faltantes.`,
         );
         return;
       }
@@ -302,6 +318,13 @@ export default function RecepcionDashboard({
         const st = itemStates[item.idProducto];
         return acc + Math.max(0, (st?.cantidadRecibida ?? 0) - (st?.cantidadDanada ?? 0));
       }, 0)
+    : 0;
+  const montoMaximoFactura = selectedOC
+    ? selectedOC.items.reduce((total, item) => {
+        const st = itemStates[item.idProducto];
+        const cantidadRecibida = st?.cantidadRecibida ?? item.cantidadPendiente;
+        return total + Math.round(item.precioUnitario * 100) * cantidadRecibida;
+      }, 0) / 100
     : 0;
   const saldoPendienteCierre = selectedOC
     ? selectedOC.items.reduce((acc, item) => acc + item.cantidadPendiente, 0)
@@ -705,10 +728,14 @@ export default function RecepcionDashboard({
                         type="number"
                         step="0.01"
                         min={0}
+                        max={montoMaximoFactura.toFixed(2)}
                         value={montoTotalFactura}
                         onChange={(e) => setMontoTotalFactura(e.target.value)}
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Tope para los productos recibidos: {formatMoney(montoMaximoFactura)}.
+                      </p>
                       <p className="mt-1 text-[11px] text-slate-400">
                         Copia el importe de la factura de este envío. Se registra como documento; no es un pago ni el saldo de la orden.
                       </p>
@@ -998,7 +1025,7 @@ export default function RecepcionDashboard({
                 de aparecer en «Órdenes por Recibir» y quedará en el historial como <strong>CERRADA</strong>.
               </p>
               <p>
-                El saldo faltante y la incidencia registrada se conservarán. Esta acción no ingresa
+                El saldo faltante y los informes de recepción se conservarán en el historial. Esta acción no ingresa
                 unidades ni modifica el stock.
               </p>
               <p>

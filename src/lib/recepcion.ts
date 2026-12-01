@@ -325,7 +325,7 @@ export async function registrarInformeRecepcion(
   const numGuia = entrada.numeroGuia.trim();
   const transportista = entrada.transportistaGuia.trim();
 
-  if (!numFactura || !entrada.fechaEmisionFactura || Number.isNaN(entrada.montoTotalFactura) || entrada.montoTotalFactura < 0) {
+  if (!numFactura || !entrada.fechaEmisionFactura || !Number.isFinite(entrada.montoTotalFactura) || entrada.montoTotalFactura < 0) {
     return { ok: false, message: 'Completa todos los datos válidos de la factura.' };
   }
   if (!numGuia || !entrada.fechaTrasladoGuia || !transportista) {
@@ -387,10 +387,12 @@ export async function registrarInformeRecepcion(
     const detalleOrdenRes = await client.query<{
       producto_id: number;
       cantidad_solicitada: number;
+      precio_unitario: string;
       cantidad_buena_acumulada: number;
     }>(
       `SELECT doc.producto_id,
               doc.cantidad_solicitada,
+              doc.precio_unitario,
               COALESCE(SUM(dr.cantidad_recibida - dr.cantidad_danada), 0)::int AS cantidad_buena_acumulada
          FROM detalle_orden_compra doc
          LEFT JOIN informe_recepcion ir ON ir.orden_compra_id = doc.orden_compra_id
@@ -403,6 +405,47 @@ export async function registrarInformeRecepcion(
     if (detalleOrdenRes.rows.length === 0) {
       await client.query('ROLLBACK');
       return { ok: false, message: 'La orden no tiene productos registrados.' };
+    }
+
+    const facturaDuplicada = await client.query<{ existe: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM factura
+          WHERE LOWER(BTRIM(numero_factura)) = LOWER($1)
+       ) AS existe`,
+      [numFactura],
+    );
+    if (facturaDuplicada.rows[0]?.existe) {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'Ese número de factura ya fue registrado anteriormente.' };
+    }
+
+    const guiaDuplicada = await client.query<{ existe: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM guia_remision
+          WHERE LOWER(BTRIM(numero_guia)) = LOWER($1)
+       ) AS existe`,
+      [numGuia],
+    );
+    if (guiaDuplicada.rows[0]?.existe) {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'Ese número de guía de remisión ya fue registrado anteriormente.' };
+    }
+
+    const detallePorProducto = new Map(
+      detalleOrdenRes.rows.map((row) => [row.producto_id, row]),
+    );
+    const montoMaximoCentimos = entrada.items.reduce((total, item) => {
+      const detalle = detallePorProducto.get(item.idProducto);
+      if (!detalle) return total;
+      return total + Math.round(Number(detalle.precio_unitario) * 100) * item.cantidadRecibida;
+    }, 0);
+    const montoFacturaCentimos = Math.round(entrada.montoTotalFactura * 100);
+    if (montoFacturaCentimos > montoMaximoCentimos) {
+      await client.query('ROLLBACK');
+      return {
+        ok: false,
+        message: `El monto de la factura supera el máximo para los productos recibidos (S/ ${(montoMaximoCentimos / 100).toFixed(2)}).`,
+      };
     }
 
     const cantidadesRecibidas = new Map<number, EntradaDetalleRecepcion>();
@@ -420,14 +463,20 @@ export async function registrarInformeRecepcion(
     }
     for (const row of detalleOrdenRes.rows) {
       const item = cantidadesRecibidas.get(row.producto_id);
-      if (!item) continue;
-      const pendiente = Math.max(row.cantidad_solicitada - row.cantidad_buena_acumulada, 0);
-      const unidadesQueCubrenOrden = item.cantidadRecibida - item.cantidadDanada + item.cantidadFaltante;
-      if (unidadesQueCubrenOrden > pendiente) {
+      if (!item) {
         await client.query('ROLLBACK');
         return {
           ok: false,
-          message: `La recepción de ${item.idProducto} supera el saldo pendiente de la orden (${pendiente}).`,
+          message: 'Incluye todos los productos de la orden en el detalle de recepción.',
+        };
+      }
+      const pendiente = Math.max(row.cantidad_solicitada - row.cantidad_buena_acumulada, 0);
+      const unidadesContabilizadas = item.cantidadRecibida + item.cantidadFaltante;
+      if (unidadesContabilizadas !== pendiente) {
+        await client.query('ROLLBACK');
+        return {
+          ok: false,
+          message: `Clasifica las ${pendiente} unidades pendientes de cada producto entre recibidas y faltantes.`,
         };
       }
     }
@@ -553,10 +602,11 @@ export async function registrarInformeRecepcion(
   } catch (error) {
     await client.query('ROLLBACK');
     const msg = error instanceof Error ? error.message : 'Error inesperado';
-    if (msg.includes('factura_numero_factura_key')) {
+    const pgError = error as { constraint?: string };
+    if (pgError.constraint === 'factura_numero_factura_key' || msg.includes('factura_numero_factura_key')) {
       return { ok: false, message: 'Ese número de factura ya fue registrado anteriormente.' };
     }
-    if (msg.includes('guia_remision_numero_guia_key')) {
+    if (pgError.constraint === 'guia_remision_numero_guia_key' || msg.includes('guia_remision_numero_guia_key')) {
       return { ok: false, message: 'Ese número de guía de remisión ya fue registrado anteriormente.' };
     }
     return { ok: false, message: `No se pudo registrar la recepción: ${msg}` };
@@ -596,18 +646,18 @@ export async function cerrarOrdenParcial(entrada: {
       return { ok: false, message: 'Solo se pueden cerrar órdenes que estén en estado PARCIAL.' };
     }
 
-    const incidenciaRes = await client.query<{ recepcion_id: number }>(
+    const informeRes = await client.query<{ recepcion_id: number }>(
       `SELECT recepcion_id
          FROM informe_recepcion
-        WHERE orden_compra_id = $1 AND tiene_incidencia = TRUE
+        WHERE orden_compra_id = $1
         LIMIT 1`,
       [entrada.idOrdenCompra],
     );
-    if (incidenciaRes.rows.length === 0) {
+    if (informeRes.rows.length === 0) {
       await client.query('ROLLBACK');
       return {
         ok: false,
-        message: 'No se puede cerrar: la orden parcial debe tener un informe de recepción con incidencia registrada.',
+        message: 'No se puede cerrar: primero registra un informe de recepción para esta orden.',
       };
     }
 
@@ -624,6 +674,16 @@ export async function cerrarOrdenParcial(entrada: {
   } catch (error) {
     await client.query('ROLLBACK');
     const msg = error instanceof Error ? error.message : 'Error inesperado';
+    const pgError = error as { code?: string };
+    if (
+      (pgError.code === '23514' || pgError.code === '22P02') &&
+      msg.toUpperCase().includes('CERRADA')
+    ) {
+      return {
+        ok: false,
+        message: 'La base de datos aún no admite el estado CERRADA. Ejecuta en Neon la migración database/migrations/20261130_estado_orden_compra_cerrada.sql y vuelve a intentarlo.',
+      };
+    }
     return { ok: false, message: `No se pudo cerrar la orden: ${msg}` };
   } finally {
     client.release();

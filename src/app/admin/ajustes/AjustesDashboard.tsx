@@ -311,7 +311,7 @@ export default function AjustesDashboard({
         </h1>
       </div>
 
-      <div className="flex-1 p-8 grid grid-cols-2 gap-8 overflow-auto">
+      <div className={`flex-1 p-8 grid ${esAdmin ? 'grid-cols-1' : 'grid-cols-1 xl:grid-cols-2'} gap-8 overflow-auto`}>
         {/* Left: Ajustes & Conteos */}
         <div className="flex flex-col">
           <div className="flex items-center justify-between mb-4">
@@ -480,7 +480,7 @@ export default function AjustesDashboard({
         </div>
 
         {/* Right: CU02 / CU03 or Admin Summary */}
-        <div>
+        <div className={esAdmin ? 'hidden' : ''}>
           {esAdmin ? (
             <div className="space-y-4">
               <h2 className="text-base font-bold text-slate-900">
