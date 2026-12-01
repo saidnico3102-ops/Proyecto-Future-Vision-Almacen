@@ -80,7 +80,16 @@ export async function obtenerSolicitudesDespacho(): Promise<SolicitudDespacho[]>
               u.nombre_completo AS responsable_despacho
          FROM solicitud_salida s
          JOIN area_ventas a ON a.area_id = s.area_id
-         LEFT JOIN registro_salida rs ON rs.solicitud_id = s.solicitud_id
+         LEFT JOIN LATERAL (
+           SELECT r.numero_salida,
+                  r.fecha_despacho,
+                  r.datos_traslado,
+                  r.responsable_desp_id
+             FROM registro_salida r
+            WHERE r.solicitud_id = s.solicitud_id
+            ORDER BY r.fecha_despacho DESC, r.salida_id DESC
+            LIMIT 1
+         ) rs ON TRUE
          LEFT JOIN usuario u ON u.usuario_id = rs.responsable_desp_id
         ORDER BY (s.estado IN ('PENDIENTE', 'PARCIAL')) DESC, s.fecha_solicitud DESC, s.solicitud_id DESC`,
     ),
@@ -95,12 +104,15 @@ export async function obtenerSolicitudesDespacho(): Promise<SolicitudDespacho[]>
               p.color,
               dss.cantidad_solicitada,
               p.stock_disponible,
-              COALESCE(ds.cantidad_despachada, 0)::int AS cantidad_despachada
+              COALESCE((
+                SELECT SUM(ds.cantidad_despachada)
+                  FROM registro_salida rs
+                  JOIN detalle_salida ds ON ds.salida_id = rs.salida_id
+                 WHERE rs.solicitud_id = dss.solicitud_id
+                   AND ds.producto_id = dss.producto_id
+              ), 0)::int AS cantidad_despachada
          FROM detalle_solicitud_salida dss
          JOIN producto p ON p.producto_id = dss.producto_id
-         LEFT JOIN registro_salida rs ON rs.solicitud_id = dss.solicitud_id
-         LEFT JOIN detalle_salida ds
-                ON ds.salida_id = rs.salida_id AND ds.producto_id = dss.producto_id
         ORDER BY dss.detalle_sol_id`,
     ),
   ]);
@@ -162,12 +174,15 @@ export async function verificarDisponibilidadSolicitud(idSolicitud: number): Pro
     `SELECT d.producto_id,
             p.stock_disponible,
             d.cantidad_solicitada,
-            COALESCE(ds.cantidad_despachada, 0)::int AS cantidad_despachada
+            COALESCE((
+              SELECT SUM(ds.cantidad_despachada)
+                FROM registro_salida rs
+                JOIN detalle_salida ds ON ds.salida_id = rs.salida_id
+               WHERE rs.solicitud_id = d.solicitud_id
+                 AND ds.producto_id = d.producto_id
+            ), 0)::int AS cantidad_despachada
        FROM detalle_solicitud_salida d
        JOIN producto p ON p.producto_id = d.producto_id
-       LEFT JOIN registro_salida rs ON rs.solicitud_id = d.solicitud_id
-       LEFT JOIN detalle_salida ds
-              ON ds.salida_id = rs.salida_id AND ds.producto_id = d.producto_id
       WHERE d.solicitud_id = $1`,
     [idSolicitud],
   );
@@ -245,13 +260,16 @@ export async function confirmarDespachoSolicitud(entrada: {
     }>(
       `SELECT d.producto_id,
               d.cantidad_solicitada,
-              COALESCE(ds.cantidad_despachada, 0)::int AS cantidad_despachada
+              COALESCE((
+                SELECT SUM(ds.cantidad_despachada)
+                  FROM registro_salida rs
+                  JOIN detalle_salida ds ON ds.salida_id = rs.salida_id
+                 WHERE rs.solicitud_id = d.solicitud_id
+                   AND ds.producto_id = d.producto_id
+              ), 0)::int AS cantidad_despachada
          FROM detalle_solicitud_salida d
-         LEFT JOIN registro_salida rs ON rs.solicitud_id = d.solicitud_id
-         LEFT JOIN detalle_salida ds
-                ON ds.salida_id = rs.salida_id AND ds.producto_id = d.producto_id
         WHERE d.solicitud_id = $1
-        FOR UPDATE OF d`,
+        FOR UPDATE`,
       [entrada.idSolicitud],
     );
     if (detalleRes.rows.length === 0) {
@@ -315,6 +333,8 @@ export async function confirmarDespachoSolicitud(entrada: {
       `SELECT salida_id, numero_salida
          FROM registro_salida
         WHERE solicitud_id = $1
+        ORDER BY fecha_despacho DESC, salida_id DESC
+        LIMIT 1
         FOR UPDATE`,
       [entrada.idSolicitud],
     );
@@ -329,9 +349,11 @@ export async function confirmarDespachoSolicitud(entrada: {
       numeroSalida = salidaExistente.rows[0].numero_salida;
       await client.query(
         `UPDATE registro_salida
-            SET datos_traslado = CONCAT(datos_traslado, E'\\n---\\n', $1)
-          WHERE salida_id = $2`,
-        [notaDespacho, idSalida],
+            SET responsable_desp_id = $1,
+                fecha_despacho = NOW(),
+                datos_traslado = COALESCE(NULLIF(datos_traslado, '') || E'\\n---\\n', '') || $2::text
+          WHERE salida_id = $3`,
+        [entrada.idResponsableDesp, notaDespacho, idSalida],
       );
     } else {
       const seqRes = await client.query<{ siguiente: number }>(
@@ -368,13 +390,29 @@ export async function confirmarDespachoSolicitud(entrada: {
       const stockAnterior = prod.stock_disponible;
       const stockResultante = stockAnterior - it.cantidadDespachada;
 
-      await client.query(
-        `INSERT INTO detalle_salida (salida_id, producto_id, cantidad_despachada)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (salida_id, producto_id)
-         DO UPDATE SET cantidad_despachada = detalle_salida.cantidad_despachada + EXCLUDED.cantidad_despachada`,
-        [idSalida, it.idProducto, it.cantidadDespachada],
+      const detSalRes = await client.query<{ detalle_sal_id: number }>(
+        `SELECT detalle_sal_id
+           FROM detalle_salida
+          WHERE salida_id = $1 AND producto_id = $2
+          ORDER BY detalle_sal_id
+          LIMIT 1
+          FOR UPDATE`,
+        [idSalida, it.idProducto],
       );
+      if (detSalRes.rows[0]) {
+        await client.query(
+          `UPDATE detalle_salida
+              SET cantidad_despachada = cantidad_despachada + $1
+            WHERE detalle_sal_id = $2`,
+          [it.cantidadDespachada, detSalRes.rows[0].detalle_sal_id],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO detalle_salida (salida_id, producto_id, cantidad_despachada)
+           VALUES ($1, $2, $3)`,
+          [idSalida, it.idProducto, it.cantidadDespachada],
+        );
+      }
       await client.query(
         `UPDATE producto SET stock_disponible = $1 WHERE producto_id = $2`,
         [stockResultante, it.idProducto],
@@ -404,7 +442,101 @@ export async function confirmarDespachoSolicitud(entrada: {
   } catch (error) {
     await client.query('ROLLBACK');
     const msg = error instanceof Error ? error.message : 'Error inesperado';
+    const pgError = error as { code?: string };
+    if (
+      (pgError.code === '23514' || pgError.code === '22P02') &&
+      msg.toUpperCase().includes('PARCIAL')
+    ) {
+      return {
+        ok: false,
+        message: 'La base de datos aún no admite el estado PARCIAL. Ejecuta la migración database/migrations/20261130_estado_solicitud_parcial.sql y vuelve a intentarlo.',
+      };
+    }
     return { ok: false, message: `No se pudo confirmar el despacho: ${msg}` };
+  } finally {
+    client.release();
+  }
+}
+
+export async function cerrarSolicitudParcial(entrada: {
+  idSolicitud: number;
+  idResponsableDesp: number;
+  motivoCierre: string;
+}): Promise<ResultadoDespacho> {
+  const motivo = entrada.motivoCierre.trim();
+  if (!motivo) {
+    return { ok: false, message: 'Ingresa el motivo o acuerdo con Ventas para cerrar el saldo parcial.' };
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+
+    const respRes = await client.query<{ usuario_id: number }>(
+      `SELECT usuario_id FROM responsable_despacho WHERE usuario_id = $1`,
+      [entrada.idResponsableDesp],
+    );
+    if (respRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'Tu usuario no está registrado como Responsable de Despacho.' };
+    }
+
+    const solRes = await client.query<{ estado: EstadoSolicitud }>(
+      `SELECT estado FROM solicitud_salida WHERE solicitud_id = $1 FOR UPDATE`,
+      [entrada.idSolicitud],
+    );
+    const solicitud = solRes.rows[0];
+    if (!solicitud) {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'La solicitud no existe.' };
+    }
+    if (solicitud.estado !== 'PARCIAL') {
+      await client.query('ROLLBACK');
+      return { ok: false, message: 'Solo se pueden cerrar solicitudes en estado PARCIAL.' };
+    }
+
+    const salidaRes = await client.query<{ salida_id: number }>(
+      `SELECT salida_id
+         FROM registro_salida
+        WHERE solicitud_id = $1
+        ORDER BY fecha_despacho DESC, salida_id DESC
+        LIMIT 1
+        FOR UPDATE`,
+      [entrada.idSolicitud],
+    );
+    if (salidaRes.rows[0]) {
+      await client.query(
+        `UPDATE registro_salida
+            SET datos_traslado = COALESCE(NULLIF(datos_traslado, '') || E'\\n---\\n', '') || 'Cierre de solicitud parcial: ' || $1::text
+          WHERE salida_id = $2`,
+        [motivo, salidaRes.rows[0].salida_id],
+      );
+    }
+
+    await client.query(
+      `UPDATE solicitud_salida SET estado = 'CERRADA' WHERE solicitud_id = $1`,
+      [entrada.idSolicitud],
+    );
+
+    await client.query('COMMIT');
+    return {
+      ok: true,
+      message: 'Solicitud parcial cerrada. El saldo pendiente queda sin despachar y no se modifica el stock.',
+    };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    const msg = error instanceof Error ? error.message : 'Error inesperado';
+    const pgError = error as { code?: string };
+    if (
+      (pgError.code === '23514' || pgError.code === '22P02') &&
+      msg.toUpperCase().includes('CERRADA')
+    ) {
+      return {
+        ok: false,
+        message: 'La base de datos aún no admite el estado CERRADA. Ejecuta la migración database/migrations/20261201_estado_solicitud_cerrada.sql y vuelve a intentarlo.',
+      };
+    }
+    return { ok: false, message: `No se pudo cerrar la solicitud parcial: ${msg}` };
   } finally {
     client.release();
   }

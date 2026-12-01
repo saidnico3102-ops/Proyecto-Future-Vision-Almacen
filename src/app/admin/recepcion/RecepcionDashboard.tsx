@@ -203,7 +203,7 @@ export default function RecepcionDashboard({
       addToast(
         'error',
         'Monto superior al máximo',
-        `Para los productos recibidos, el monto no puede superar ${formatMoney(montoMaximoFactura)}.`,
+        `El monto no puede superar el saldo disponible de la orden: ${formatMoney(montoMaximoFactura)}.`,
       );
       return;
     }
@@ -320,11 +320,16 @@ export default function RecepcionDashboard({
       }, 0)
     : 0;
   const montoMaximoFactura = selectedOC
-    ? selectedOC.items.reduce((total, item) => {
-        const st = itemStates[item.idProducto];
-        const cantidadRecibida = st?.cantidadRecibida ?? item.cantidadPendiente;
-        return total + Math.round(item.precioUnitario * 100) * cantidadRecibida;
-      }, 0) / 100
+    ? Math.max(
+        0,
+        Math.round(
+          (selectedOC.montoTotal -
+            informesRegistrados
+              .filter((informe) => informe.numeroOrden === selectedOC.numeroOrden)
+              .reduce((total, informe) => total + informe.montoFactura, 0)) *
+            100,
+        ) / 100,
+      )
     : 0;
   const saldoPendienteCierre = selectedOC
     ? selectedOC.items.reduce((acc, item) => acc + item.cantidadPendiente, 0)
@@ -734,7 +739,7 @@ export default function RecepcionDashboard({
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
                       <p className="mt-1 text-[11px] text-slate-500">
-                        Tope para los productos recibidos: {formatMoney(montoMaximoFactura)}.
+                        Saldo máximo disponible de la orden: {formatMoney(montoMaximoFactura)}.
                       </p>
                       <p className="mt-1 text-[11px] text-slate-400">
                         Copia el importe de la factura de este envío. Se registra como documento; no es un pago ni el saldo de la orden.

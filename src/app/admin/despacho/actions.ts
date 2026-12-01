@@ -6,6 +6,7 @@ import {
   verificarDisponibilidadSolicitud,
   confirmarDespachoSolicitud,
   rechazarSolicitudSalida,
+  cerrarSolicitudParcial,
   type ResultadoDespacho,
 } from '@/lib/despacho';
 
@@ -50,6 +51,23 @@ export async function rechazarSolicitudAction(payload: {
   await exigirAcceso('/admin/despacho');
 
   const res = await rechazarSolicitudSalida(payload);
+  if (res.ok) {
+    revalidatePath('/admin/despacho');
+  }
+  return res;
+}
+
+export async function cerrarSolicitudParcialAction(payload: {
+  idSolicitud: number;
+  motivoCierre: string;
+}): Promise<ResultadoDespacho> {
+  const session = await exigirAcceso('/admin/despacho');
+
+  const res = await cerrarSolicitudParcial({
+    idSolicitud: payload.idSolicitud,
+    idResponsableDesp: session.usuarioId,
+    motivoCierre: payload.motivoCierre,
+  });
   if (res.ok) {
     revalidatePath('/admin/despacho');
   }

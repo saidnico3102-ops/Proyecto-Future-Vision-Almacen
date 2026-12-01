@@ -18,6 +18,7 @@ import {
   verificarStockSolicitudAction,
   confirmarDespachoAction,
   rechazarSolicitudAction,
+  cerrarSolicitudParcialAction,
 } from './actions';
 import { ToastContainer, useToast } from '@/components/admin/Toast';
 
@@ -25,6 +26,7 @@ const STATUS_MAP: Record<EstadoSolicitud, { label: string; cls: string }> = {
   PENDIENTE: { label: 'Pendiente', cls: 'bg-amber-100 text-amber-700' },
   PARCIAL: { label: 'Parcial', cls: 'bg-blue-100 text-blue-700' },
   ATENDIDA: { label: 'Atendida', cls: 'bg-green-100 text-green-700' },
+  CERRADA: { label: 'Cerrada', cls: 'bg-slate-200 text-slate-700' },
   RECHAZADA: { label: 'Rechazada', cls: 'bg-red-100 text-red-700' },
 };
 
@@ -64,6 +66,8 @@ export default function DespachoDashboard({
   const [observacionParcial, setObservacionParcial] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
+  const [showCloseModal, setShowCloseModal] = useState(false);
+  const [closeReason, setCloseReason] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
 
   const { toasts, addToast, removeToast } = useToast();
@@ -94,6 +98,8 @@ export default function DespachoDashboard({
     setShowConfirmModal(false);
     setShowRejectModal(false);
     setRejectionReason('');
+    setShowCloseModal(false);
+    setCloseReason('');
     setVentasConfirmoParcial(false);
     setAutorizadoPorVentas('');
     setObservacionParcial('');
@@ -219,6 +225,38 @@ export default function DespachoDashboard({
       addToast('success', 'Despacho registrado correctamente', res.message);
       setShowConfirmModal(false);
       setStockVerified(false);
+      setDatosTraslado('');
+      setVentasConfirmoParcial(false);
+      setAutorizadoPorVentas('');
+      setObservacionParcial('');
+      setCantidadesDespacho({});
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleClosePartial = async () => {
+    if (!selected || !closeReason.trim()) {
+      addToast('error', 'Campo requerido', 'Ingresa el motivo o acuerdo con Ventas para cerrar el saldo parcial.');
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      const res = await cerrarSolicitudParcialAction({
+        idSolicitud: selected.idSolicitud,
+        motivoCierre: closeReason,
+      });
+
+      if (!res.ok) {
+        addToast('error', 'No se pudo cerrar', res.message);
+        return;
+      }
+
+      addToast('success', 'Solicitud parcial cerrada', res.message);
+      setShowCloseModal(false);
+      setCloseReason('');
+      setStockVerified(false);
+      setDatosTraslado('');
     } finally {
       setIsProcessing(false);
     }
@@ -287,6 +325,7 @@ export default function DespachoDashboard({
               <option value="PENDIENTE">Pendientes</option>
               <option value="PARCIAL">Parciales</option>
               <option value="ATENDIDA">Atendidas</option>
+              <option value="CERRADA">Cerradas</option>
               <option value="RECHAZADA">Rechazadas</option>
             </select>
           </div>
@@ -355,13 +394,25 @@ export default function DespachoDashboard({
                       {formatFechaHora(selected.fechaSolicitud)}
                     </p>
                   </div>
-                  <span
-                    className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold ${
-                      STATUS_MAP[selected.estado].cls
-                    }`}
-                  >
-                    {STATUS_MAP[selected.estado].label}
-                  </span>
+                  <div className="flex flex-col items-end gap-2">
+                    <span
+                      className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold ${
+                        STATUS_MAP[selected.estado].cls
+                      }`}
+                    >
+                      {STATUS_MAP[selected.estado].label}
+                    </span>
+                    {selected.estado === 'PARCIAL' && (
+                      <button
+                        type="button"
+                        onClick={() => setShowCloseModal(true)}
+                        disabled={isProcessing}
+                        className="text-xs font-semibold text-slate-600 underline underline-offset-2 hover:text-slate-900 disabled:opacity-50"
+                      >
+                        Cerrar solicitud parcial
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {selected.motivoRechazo && (
@@ -419,15 +470,7 @@ export default function DespachoDashboard({
                                 {item.cantidadSolicitada}
                               </span>
                               {' · '}Despachado: <span className="font-bold text-green-700">{item.cantidadDespachada}</span>
-                              {' · '}Pendiente: <span className="font-bold text-amber-700">{saldoPendiente(item.cantidadSolicitada, item.cantidadDespachada)}</span>
-                              {selected.estado === 'ATENDIDA' && item.cantidadDespachada !== null && (
-                                <>
-                                  {' · '}Despachado:{' '}
-                                  <span className="font-bold text-green-700">
-                                    {item.cantidadDespachada}
-                                  </span>
-                                </>
-                              )}
+                              {' · '}Pendiente: <span className="font-bold text-amber-700">{pendiente}</span>
                             </p>
                             {stockVerified && (
                               <p className="text-xs text-slate-400 mt-0.5">
@@ -444,13 +487,19 @@ export default function DespachoDashboard({
                                   type="number"
                                   min={0}
                                   max={Math.min(pendiente, stockActual)}
+                                  step={1}
                                   value={cantDesp}
-                                  onChange={(e) =>
+                                  onChange={(e) => {
+                                    const maxPermitido = Math.min(pendiente, stockActual);
+                                    const parsed = Number(e.target.value);
+                                    const limpio = Number.isFinite(parsed)
+                                      ? Math.min(maxPermitido, Math.max(0, Math.trunc(parsed)))
+                                      : 0;
                                     setCantidadesDespacho((prev) => ({
                                       ...prev,
-                                      [item.idProducto]: Math.max(0, Number(e.target.value)),
-                                    }))
-                                  }
+                                      [item.idProducto]: limpio,
+                                    }));
+                                  }}
                                   className="w-16 text-center px-2 py-1 text-sm font-bold border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                                 />
                               </div>
@@ -583,7 +632,8 @@ export default function DespachoDashboard({
                   />
                 </label>
                 <p className="font-semibold">
-                  Despacho parcial: se enviarán {totalADespachar} de {totalSolicitado} pares solicitados.
+                  Despacho parcial: se enviarán {totalADespachar} de {totalSolicitado}{' '}
+                  {selected.estado === 'PARCIAL' ? 'pares pendientes' : 'pares solicitados'}.
                 </p>
                 <label className="flex items-start gap-2 cursor-pointer">
                   <input
@@ -666,6 +716,56 @@ export default function DespachoDashboard({
                 className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-50 transition-colors"
               >
                 {isProcessing ? 'Rechazando...' : 'Confirmar Rechazo'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Close Partial Request Modal */}
+      {showCloseModal && selected?.estado === 'PARCIAL' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div
+            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            onClick={() => !isProcessing && setShowCloseModal(false)}
+          />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-black text-slate-900">Cerrar solicitud parcial</h3>
+              <button
+                onClick={() => setShowCloseModal(false)}
+                disabled={isProcessing}
+                className="p-1.5 hover:bg-slate-100 rounded-lg"
+                aria-label="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-600 mb-4">
+              La solicitud <strong className="text-slate-900">{selected.numeroSolicitud}</strong> pasará a{' '}
+              <strong>CERRADA</strong>. Lo ya despachado se conserva en el historial y no se descontará más stock.
+            </p>
+            <textarea
+              value={closeReason}
+              onChange={(e) => setCloseReason(e.target.value)}
+              placeholder="Ej: Ventas confirmó cierre del saldo pendiente por falta de stock del proveedor..."
+              rows={3}
+              className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 resize-none mb-4"
+            />
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowCloseModal(false)}
+                disabled={isProcessing}
+                className="flex-1 px-4 py-2.5 text-sm font-semibold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleClosePartial}
+                disabled={isProcessing || !closeReason.trim()}
+                className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-700 disabled:opacity-50 transition-colors"
+              >
+                {isProcessing ? 'Cerrando...' : 'Confirmar cierre'}
               </button>
             </div>
           </div>
