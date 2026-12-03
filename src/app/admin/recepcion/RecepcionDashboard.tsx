@@ -131,10 +131,10 @@ export default function RecepcionDashboard({
     setPanelLateral('ordenes');
     setSelectedInforme(null);
     setSelectedOC(oc);
-    setNumeroFactura('');
+    setNumeroFactura('F001-');
     setFechaEmisionFactura(hoy);
     setMontoTotalFactura('');
-    setNumeroGuia('');
+    setNumeroGuia('T001-');
     setFechaTrasladoGuia(hoy);
     setTransportistaGuia('');
     setObservaciones('');
@@ -199,7 +199,7 @@ export default function RecepcionDashboard({
   const handleValidateBeforeConfirm = () => {
     if (!selectedOC) return;
 
-    if (!numeroFactura.trim() || !fechaEmisionFactura || montoTotalFactura === '') {
+    if (numeroFactura.slice('F001-'.length).length !== 6 || !fechaEmisionFactura || montoTotalFactura === '') {
       addToast('error', 'Factura incompleta', 'Ingresa número, fecha de emisión y monto total de la factura.');
       return;
     }
@@ -227,7 +227,7 @@ export default function RecepcionDashboard({
       );
       return;
     }
-    if (!numeroGuia.trim() || !fechaTrasladoGuia || !transportistaGuia.trim()) {
+    if (numeroGuia.slice('T001-'.length).length !== 6 || !fechaTrasladoGuia || !transportistaGuia.trim()) {
       addToast('error', 'Guía incompleta', 'Ingresa número, fecha de traslado y transportista de la guía de remisión.');
       return;
     }
@@ -745,17 +745,23 @@ export default function RecepcionDashboard({
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">
                         N° Factura *
                       </label>
-                      <input
-                        type="text"
-                        value={numeroFactura}
-                        onChange={(e) => setNumeroFactura(e.target.value.toUpperCase())}
-                        placeholder="Ej: F001-004521"
-                        maxLength={11}
-                        pattern="F[0-9]{3}-[0-9]{6}"
-                        autoCapitalize="characters"
-                        required
-                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
-                      />
+                      <div className="flex">
+                        <span aria-hidden="true" className="flex shrink-0 items-center rounded-l-xl border border-slate-300 bg-slate-100 px-3 text-sm font-bold text-slate-700">F001-</span>
+                        <input
+                          type="text"
+                          value={numeroFactura.slice('F001-'.length)}
+                          onChange={(e) => {
+                            const digitos = e.target.value.replace(/^F001-/i, '').replace(/\D/g, '').slice(0, 6);
+                            setNumeroFactura(`F001-${digitos}`);
+                          }}
+                          placeholder="000001"
+                          maxLength={6}
+                          pattern="[0-9]{6}"
+                          inputMode="numeric"
+                          required
+                          className="w-full rounded-r-xl rounded-l-none border border-l-0 border-slate-200 px-3 py-2 text-sm focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">
@@ -803,17 +809,23 @@ export default function RecepcionDashboard({
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">
                         N° Guía de Remisión *
                       </label>
-                      <input
-                        type="text"
-                        value={numeroGuia}
-                        onChange={(e) => setNumeroGuia(e.target.value.toUpperCase())}
-                        placeholder="Ej: T001-001204"
-                        maxLength={11}
-                        pattern="T[0-9]{3}-[0-9]{6}"
-                        autoCapitalize="characters"
-                        required
-                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
-                      />
+                      <div className="flex">
+                        <span aria-hidden="true" className="flex shrink-0 items-center rounded-l-xl border border-slate-300 bg-slate-100 px-3 text-sm font-bold text-slate-700">T001-</span>
+                        <input
+                          type="text"
+                          value={numeroGuia.slice('T001-'.length)}
+                          onChange={(e) => {
+                            const digitos = e.target.value.replace(/^T001-/i, '').replace(/\D/g, '').slice(0, 6);
+                            setNumeroGuia(`T001-${digitos}`);
+                          }}
+                          placeholder="000001"
+                          maxLength={6}
+                          pattern="[0-9]{6}"
+                          inputMode="numeric"
+                          required
+                          className="w-full rounded-r-xl rounded-l-none border border-l-0 border-slate-200 px-3 py-2 text-sm focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">

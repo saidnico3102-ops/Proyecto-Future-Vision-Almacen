@@ -356,8 +356,13 @@ export async function confirmarDespachoSolicitud(entrada: {
         [entrada.idResponsableDesp, notaDespacho, idSalida],
       );
     } else {
+      await client.query(
+        `SELECT pg_advisory_xact_lock(hashtext('future_visions'), hashtext('registro_salida_numero'))`,
+      );
       const seqRes = await client.query<{ siguiente: number }>(
-        `SELECT COALESCE(MAX(salida_id), 0) + 1 AS siguiente FROM registro_salida`,
+        `SELECT COALESCE(MAX(SUBSTRING(numero_salida FROM 5)::int), 0) + 1 AS siguiente
+           FROM registro_salida
+          WHERE numero_salida ~ '^SAL-[0-9]+$'`,
       );
       numeroSalida = `SAL-${String(seqRes.rows[0].siguiente).padStart(3, '0')}`;
       const salRes = await client.query<{ salida_id: number }>(
