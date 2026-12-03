@@ -399,7 +399,7 @@ export async function registrarInformeRecepcion(
          LEFT JOIN detalle_recepcion dr
                 ON dr.recepcion_id = ir.recepcion_id AND dr.producto_id = doc.producto_id
         WHERE doc.orden_compra_id = $1
-        GROUP BY doc.producto_id, doc.cantidad_solicitada`,
+        GROUP BY doc.producto_id, doc.cantidad_solicitada, doc.precio_unitario`,
       [entrada.idOrdenCompra],
     );
     if (detalleOrdenRes.rows.length === 0) {
