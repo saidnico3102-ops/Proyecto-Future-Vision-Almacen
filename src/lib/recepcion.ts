@@ -1,5 +1,13 @@
 import { db } from '@/lib/db';
 import type { EstadoOrden } from '@/types/almacen';
+import {
+  esFechaNoFutura,
+  esMontoFacturaValido,
+  esTransportistaValido,
+  FORMATO_NUMERO_FACTURA,
+  FORMATO_NUMERO_GUIA,
+  normalizarNumeroDocumento,
+} from '@/lib/validacion-recepcion';
 
 export interface ItemOrdenParaRecepcion {
   idDetalleOC: number;
@@ -321,9 +329,18 @@ export interface ResultadoRecepcion {
 export async function registrarInformeRecepcion(
   entrada: EntradaRegistrarRecepcion,
 ): Promise<ResultadoRecepcion> {
-  const numFactura = entrada.numeroFactura.trim();
-  const numGuia = entrada.numeroGuia.trim();
-  const transportista = entrada.transportistaGuia.trim();
+  const numFactura = typeof entrada.numeroFactura === 'string'
+    ? normalizarNumeroDocumento(entrada.numeroFactura)
+    : '';
+  const numGuia = typeof entrada.numeroGuia === 'string'
+    ? normalizarNumeroDocumento(entrada.numeroGuia)
+    : '';
+  const transportista = typeof entrada.transportistaGuia === 'string'
+    ? entrada.transportistaGuia.trim()
+    : '';
+  const observaciones = typeof entrada.observaciones === 'string'
+    ? entrada.observaciones.trim()
+    : '';
 
   if (!numFactura || !entrada.fechaEmisionFactura || !Number.isFinite(entrada.montoTotalFactura) || entrada.montoTotalFactura < 0) {
     return { ok: false, message: 'Completa todos los datos válidos de la factura.' };
@@ -331,11 +348,37 @@ export async function registrarInformeRecepcion(
   if (!numGuia || !entrada.fechaTrasladoGuia || !transportista) {
     return { ok: false, message: 'Completa todos los datos válidos de la guía de remisión.' };
   }
-  if (entrada.items.length === 0) {
+  if (!FORMATO_NUMERO_FACTURA.test(numFactura)) {
+    return { ok: false, message: 'El numero de factura debe tener el formato F001-000001.' };
+  }
+  if (!esFechaNoFutura(entrada.fechaEmisionFactura)) {
+    return { ok: false, message: 'La fecha de emision de la factura no es valida.' };
+  }
+  if (!esMontoFacturaValido(entrada.montoTotalFactura)) {
+    return { ok: false, message: 'El monto de la factura debe ser >= 0 y tener como maximo dos decimales.' };
+  }
+  if (!FORMATO_NUMERO_GUIA.test(numGuia)) {
+    return { ok: false, message: 'El numero de guia debe tener el formato T001-000001.' };
+  }
+  if (!esFechaNoFutura(entrada.fechaTrasladoGuia)) {
+    return { ok: false, message: 'La fecha de traslado de la guia no es valida.' };
+  }
+  if (!esTransportistaValido(transportista)) {
+    return { ok: false, message: 'El transportista debe tener entre 2 y 120 caracteres e incluir letras.' };
+  }
+  if (!Array.isArray(entrada.items) || entrada.items.length === 0) {
     return { ok: false, message: 'No hay productos en el detalle de recepción.' };
   }
 
   for (const item of entrada.items) {
+    if (
+      !item ||
+      !Number.isInteger(item.idProducto) ||
+      item.idProducto <= 0 ||
+      typeof item.conforme !== 'boolean'
+    ) {
+      return { ok: false, message: 'El detalle de recepcion contiene datos invalidos.' };
+    }
     if (
       !Number.isInteger(item.cantidadRecibida) ||
       !Number.isInteger(item.cantidadDanada) ||
@@ -354,7 +397,6 @@ export async function registrarInformeRecepcion(
   const tieneIncidencia = entrada.items.some(
     (i) => !i.conforme || i.cantidadDanada > 0 || i.cantidadFaltante > 0,
   );
-  const observaciones = entrada.observaciones.trim();
   if (tieneIncidencia && !observaciones) {
     return {
       ok: false,

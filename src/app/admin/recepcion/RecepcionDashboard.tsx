@@ -9,7 +9,7 @@ import {
   ClipboardList,
   CheckCircle2,
   Printer,
-  Search,
+  Search, 
   X,
   FileText,
 } from 'lucide-react';
@@ -18,6 +18,14 @@ import type {
   InformeRecepcionResumen,
 } from '@/lib/recepcion';
 import type { EstadoOrden } from '@/types/almacen';
+import {
+  esFechaNoFutura,
+  esTransportistaValido,
+  FORMATO_MONTO_FACTURA,
+  FORMATO_NUMERO_FACTURA,
+  FORMATO_NUMERO_GUIA,
+  normalizarNumeroDocumento,
+} from '@/lib/validacion-recepcion';
 import { cerrarOrdenParcialAction, registrarRecepcionAction } from './actions';
 import { ToastContainer, useToast } from '@/components/admin/Toast';
 
@@ -195,6 +203,18 @@ export default function RecepcionDashboard({
       addToast('error', 'Factura incompleta', 'Ingresa número, fecha de emisión y monto total de la factura.');
       return;
     }
+    if (!FORMATO_NUMERO_FACTURA.test(normalizarNumeroDocumento(numeroFactura))) {
+      addToast('error', 'Formato de factura invalido', 'Usa el formato F001-000001: F, tres digitos, guion y seis digitos.');
+      return;
+    }
+    if (!esFechaNoFutura(fechaEmisionFactura)) {
+      addToast('error', 'Fecha de factura invalida', 'Ingresa una fecha real que no sea futura.');
+      return;
+    }
+    if (!FORMATO_MONTO_FACTURA.test(montoTotalFactura)) {
+      addToast('error', 'Formato de monto invalido', 'Ingresa un monto de hasta 8 digitos enteros y 2 decimales.');
+      return;
+    }
     if (!Number.isFinite(Number(montoTotalFactura)) || Number(montoTotalFactura) < 0) {
       addToast('error', 'Monto inválido', 'El monto total de la factura debe ser mayor o igual a 0.');
       return;
@@ -212,9 +232,30 @@ export default function RecepcionDashboard({
       return;
     }
 
+    if (!FORMATO_NUMERO_GUIA.test(normalizarNumeroDocumento(numeroGuia))) {
+      addToast('error', 'Formato de guia invalido', 'Usa el formato T001-000001: T, tres digitos, guion y seis digitos.');
+      return;
+    }
+    if (!esFechaNoFutura(fechaTrasladoGuia)) {
+      addToast('error', 'Fecha de guia invalida', 'Ingresa una fecha real que no sea futura.');
+      return;
+    }
+    if (!esTransportistaValido(transportistaGuia)) {
+      addToast('error', 'Transportista invalido', 'Ingresa un nombre de 2 a 120 caracteres que incluya letras.');
+      return;
+    }
+
     for (const item of selectedOC.items) {
       const st = itemStates[item.idProducto];
       if (!st) continue;
+      if (
+        !Number.isInteger(st.cantidadRecibida) ||
+        !Number.isInteger(st.cantidadDanada) ||
+        !Number.isInteger(st.cantidadFaltante)
+      ) {
+        addToast('error', 'Cantidades invalidas', 'Las cantidades deben ser enteros no negativos.');
+        return;
+      }
       if (st.cantidadRecibida < 0 || st.cantidadDanada < 0 || st.cantidadFaltante < 0) {
         addToast('error', 'Cantidades inválidas', 'Las cantidades no pueden ser negativas.');
         return;
@@ -707,11 +748,14 @@ export default function RecepcionDashboard({
                       <input
                         type="text"
                         value={numeroFactura}
-                        onChange={(e) => setNumeroFactura(e.target.value)}
+                        onChange={(e) => setNumeroFactura(e.target.value.toUpperCase())}
                         placeholder="Ej: F001-004521"
+                        maxLength={11}
+                        pattern="F[0-9]{3}-[0-9]{6}"
+                        autoCapitalize="characters"
+                        required
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
-                      <p className="mt-1 text-[11px] text-slate-400">Copia el número impreso en la factura del proveedor.</p>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">
@@ -721,6 +765,8 @@ export default function RecepcionDashboard({
                         type="date"
                         value={fechaEmisionFactura}
                         onChange={(e) => setFechaEmisionFactura(e.target.value)}
+                        max={hoy}
+                        required
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
                       <p className="mt-1 text-[11px] text-slate-400">Usa la fecha de emisión que figura en la factura.</p>
@@ -732,17 +778,16 @@ export default function RecepcionDashboard({
                       <input
                         type="number"
                         step="0.01"
+                        inputMode="decimal"
                         min={0}
                         max={montoMaximoFactura.toFixed(2)}
                         value={montoTotalFactura}
                         onChange={(e) => setMontoTotalFactura(e.target.value)}
+                        required
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
                       <p className="mt-1 text-[11px] text-slate-500">
                         Saldo máximo disponible de la orden: {formatMoney(montoMaximoFactura)}.
-                      </p>
-                      <p className="mt-1 text-[11px] text-slate-400">
-                        Copia el importe de la factura de este envío. Se registra como documento; no es un pago ni el saldo de la orden.
                       </p>
                     </div>
                   </div>
@@ -761,11 +806,14 @@ export default function RecepcionDashboard({
                       <input
                         type="text"
                         value={numeroGuia}
-                        onChange={(e) => setNumeroGuia(e.target.value)}
+                        onChange={(e) => setNumeroGuia(e.target.value.toUpperCase())}
                         placeholder="Ej: T001-001204"
+                        maxLength={11}
+                        pattern="T[0-9]{3}-[0-9]{6}"
+                        autoCapitalize="characters"
+                        required
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
-                      <p className="mt-1 text-[11px] text-slate-400">Copia el número impreso en la guía que acompaña la mercadería.</p>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-500 mb-1.5">
@@ -775,6 +823,8 @@ export default function RecepcionDashboard({
                         type="date"
                         value={fechaTrasladoGuia}
                         onChange={(e) => setFechaTrasladoGuia(e.target.value)}
+                        max={hoy}
+                        required
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
                       <p className="mt-1 text-[11px] text-slate-400">Registra la fecha de traslado indicada en la guía.</p>
@@ -788,6 +838,9 @@ export default function RecepcionDashboard({
                         value={transportistaGuia}
                         onChange={(e) => setTransportistaGuia(e.target.value)}
                         placeholder="Ej: Transportes Norte SAC"
+                        minLength={2}
+                        maxLength={120}
+                        required
                         className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
                       />
                       <p className="mt-1 text-[11px] text-slate-400">Indica la empresa o persona que realizó el traslado, según la guía.</p>
@@ -843,6 +896,7 @@ export default function RecepcionDashboard({
                                 type="number"
                                 min={0}
                                 max={item.cantidadPendiente}
+                                step={1}
                                 value={st.cantidadRecibida}
                                 onChange={(e) =>
                                   updateItem(item.idProducto, item.cantidadPendiente, {
@@ -859,6 +913,7 @@ export default function RecepcionDashboard({
                                 type="number"
                                 min={0}
                                 max={st.cantidadRecibida}
+                                step={1}
                                 value={st.cantidadDanada}
                                 onChange={(e) =>
                                   updateItem(item.idProducto, item.cantidadPendiente, {
@@ -874,6 +929,8 @@ export default function RecepcionDashboard({
                               <input
                                 type="number"
                                 min={0}
+                                max={item.cantidadPendiente}
+                                step={1}
                                 value={st.cantidadFaltante}
                                 onChange={(e) =>
                                   updateItem(item.idProducto, item.cantidadPendiente, {
