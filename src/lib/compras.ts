@@ -315,10 +315,20 @@ export async function crearOrdenCompra(entrada: {
       }
     }
 
-    const seqRes = await client.query<{ siguiente: number }>(
-      `SELECT COALESCE(MAX(orden_compra_id), 0) + 1 AS siguiente FROM orden_compra`,
-    );
     const año = new Date().getFullYear();
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtext('future_visions'), hashtext('orden_compra_numero'))`,
+    );
+    const seqRes = await client.query<{ siguiente: number }>(
+      `SELECT COALESCE(
+                MAX(SUBSTRING(numero_orden FROM char_length($1) + 2)::int),
+                0
+              ) + 1 AS siguiente
+         FROM orden_compra
+        WHERE numero_orden LIKE $1 || '-%'
+          AND SUBSTRING(numero_orden FROM char_length($1) + 2) ~ '^[0-9]+$'`,
+      [`OC-${año}`],
+    );
     const numeroOrden = `OC-${año}-${String(seqRes.rows[0].siguiente).padStart(3, '0')}`;
 
     const montoTotal = entrada.items.reduce(

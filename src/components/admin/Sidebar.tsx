@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { AuthSession } from '@/types/auth';
-import { ETIQUETAS_ROL, type Rol } from '@/types/auth';
+import { ETIQUETAS_ROL } from '@/types/auth';
 import { logoutAction } from '@/app/login/actions';
 import {
   Package,

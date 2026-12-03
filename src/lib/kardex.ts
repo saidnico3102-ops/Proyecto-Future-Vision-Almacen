@@ -1,6 +1,5 @@
 import { db } from '@/lib/db';
 import type { RegistroDeInventario, TipoMovimiento } from '@/types/almacen';
-import { CircleCheckBig } from 'lucide-react';
 
 export interface MovimientoKardex extends RegistroDeInventario {
   codigoSKU: string;
